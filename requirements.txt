@@ -1,0 +1,6 @@
+pandas
+numpy
+requests
+websockets>=12
+mplfinance
+matplotlib

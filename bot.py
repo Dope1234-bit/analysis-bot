@@ -1,0 +1,134 @@
+"""Analysis bot: scans Deriv markets every M15 close and sends setups to Telegram.
+
+  python bot.py --chat-ids   # find your Telegram chat id
+  python bot.py --once       # one scan, then exit
+  python bot.py --dry-run    # scan forever but save charts locally instead of sending
+  python bot.py              # run forever
+"""
+import argparse
+import json
+import os
+import time
+import traceback
+
+import config as C
+from chart import render
+from data import get_candles
+from detector import crt, smc_sweep
+from emailer import send_email
+from telegram import print_chat_ids, send_photo, send_text
+
+STATE_FILE = "sent.json"
+os.makedirs("charts", exist_ok=True)
+
+
+def load_sent() -> set:
+    try:
+        with open(STATE_FILE) as f:
+            return set(json.load(f))
+    except FileNotFoundError:
+        return set()
+
+
+def save_sent(sent: set) -> None:
+    with open(STATE_FILE, "w") as f:
+        json.dump(sorted(sent)[-2000:], f)
+
+
+def fmt(x: float) -> str:
+    return f"{x:.5f}" if abs(x) < 10 else f"{x:.2f}"
+
+
+def caption(s) -> str:
+    icon = "🔴" if s.direction == "SELL" else "🟢"
+    lines = [
+        f"{icon} <b>{s.direction} {s.symbol}</b> — {s.strategy}",
+        f"Entry: <code>{fmt(s.entry)}</code>",
+        f"SL: <code>{fmt(s.sl)}</code>",
+        f"TP: <code>{fmt(s.tp)}</code>",
+        f"RR: <b>1:{s.rr:.1f}</b>",
+        f"Swept level: {fmt(s.key_level)}",
+    ]
+    if s.choch_level is not None:
+        lines.append(f"CHoCH level: {fmt(s.choch_level)}")
+    lines.append("\n⚠️ Check the lower timeframe before you enter. This is analysis, not a trade order.")
+    return "\n".join(lines)
+
+
+def notify(text: str, image: str | None, subject: str) -> None:
+    if C.NOTIFY == "telegram":
+        if image:
+            send_photo(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, image, text)
+        else:
+            send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text)
+    else:
+        send_email(C.GMAIL_USER, C.GMAIL_APP_PASSWORD, C.ALERT_TO, subject, text, image)
+
+
+def configured() -> bool:
+    if C.NOTIFY == "telegram":
+        return bool(C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID)
+    return bool(C.GMAIL_USER and C.GMAIL_APP_PASSWORD)
+
+
+def is_fresh(epoch: int, granularity: int) -> bool:
+    """Only alert on candles that closed during the last scan window (avoids stale alerts on startup)."""
+    return time.time() - (epoch + granularity) < C.FRESH_WINDOW
+
+
+def scan(sent: set, dry_run: bool) -> int:
+    found = 0
+    for sym in C.SYMBOLS:
+        try:
+            setups = []
+            ltf = get_candles(sym, C.LTF, 300, C.DERIV_APP_ID)
+            setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR)
+                       if is_fresh(s.candle_epoch, C.LTF)]
+            htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
+            setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.SL_BUFFER_ATR)
+                       if is_fresh(s.candle_epoch, C.HTF)]
+            for s, df in setups:
+                if s.id in sent:
+                    continue
+                path = render(df, s, f"charts/{s.id.replace('|', '_')}.png")
+                if dry_run:
+                    print(caption(s), "\n->", path, "\n")
+                else:
+                    notify(caption(s), path, f"{s.direction} {s.symbol} — {s.strategy} (RR 1:{s.rr:.1f})")
+                sent.add(s.id)
+                found += 1
+        except Exception:
+            print(f"[{sym}] error:\n{traceback.format_exc()}")
+    save_sent(sent)
+    return found
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--once", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--chat-ids", action="store_true")
+    ap.add_argument("--test-alert", action="store_true", help="send one test message and exit")
+    a = ap.parse_args()
+
+    if a.chat_ids:
+        return print_chat_ids(C.TELEGRAM_TOKEN)
+    if not a.dry_run and not configured():
+        raise SystemExit("Alerts not set up: add GMAIL_USER + GMAIL_APP_PASSWORD (or Telegram secrets), or use --dry-run.")
+
+    if a.test_alert:
+        return notify("✅ Test alert — your analysis bot can reach you.", None, "Analysis bot test")
+
+    sent = load_sent()
+    if not a.dry_run and not a.once:
+        notify(f"✅ Analysis bot online — scanning {len(C.SYMBOLS)} markets.", None, "Analysis bot online")
+    while True:
+        n = scan(sent, a.dry_run)
+        print(time.strftime("%H:%M:%S"), f"scan done, {n} new setup(s)")
+        if a.once:
+            break
+        time.sleep(C.LTF - (time.time() % C.LTF) + 5)   # wake 5s after the next M15 close
+
+
+if __name__ == "__main__":
+    main()
