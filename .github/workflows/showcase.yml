@@ -1,0 +1,28 @@
+name: Showcase latest setups
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "How many recent setups to show"
+        default: "5"
+permissions:
+  contents: write
+jobs:
+  showcase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python showcase.py --n "${{ inputs.n }}"
+      - name: Save charts to the repo
+        run: |
+          git config user.name "analysis-bot"
+          git config user.email "analysis-bot@users.noreply.github.com"
+          git pull --rebase -q
+          git add showcase
+          git diff --cached --quiet || (git commit -m "update showcase" && git push)
