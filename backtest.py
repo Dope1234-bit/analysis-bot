@@ -93,12 +93,12 @@ def run_one(symbol, strategy, count):
     a.symbol, a.strategy, a.count = symbol, strategy, count
     if a.strategy == "smc":
         df = get_candles(a.symbol, C.LTF, a.count, C.DERIV_APP_ID)
-        detect = lambda d: smc_sweep(d, a.symbol, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR)  # noqa: E731
+        detect = lambda d: smc_sweep(d, a.symbol, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR, C.MAX_RR)  # noqa: E731
         warmup = 60
     else:
         df = get_candles(a.symbol, C.HTF, a.count, C.DERIV_APP_ID)
-        detect = lambda d: crt(d, a.symbol, C.CRT_MIN_RR, C.SL_BUFFER_ATR)  # noqa: E731
-        warmup = 20
+        detect = lambda d: crt(d, a.symbol, C.CRT_MIN_RR, C.SL_BUFFER_ATR, C.TREND_EMA)  # noqa: E731
+        warmup = 60
     trades = backtest(df, detect, warmup)
     return f"{len(df)} candles. " + report(trades)
 

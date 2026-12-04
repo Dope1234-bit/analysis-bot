@@ -83,11 +83,11 @@ def scan(sent: set, dry_run: bool) -> int:
             setups = []
             if sym in C.SMC_SYMBOLS:
                 ltf = get_candles(sym, C.LTF, 300, C.DERIV_APP_ID)
-                setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR)
+                setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR, C.MAX_RR)
                            if is_fresh(s.candle_epoch, C.LTF)]
             if sym in C.CRT_SYMBOLS:
                 htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
-                setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.SL_BUFFER_ATR)
+                setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.SL_BUFFER_ATR, C.TREND_EMA)
                            if is_fresh(s.candle_epoch, C.HTF)]
             for s, df in setups:
                 if s.id in sent:

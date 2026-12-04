@@ -4,11 +4,13 @@ SMC sweep (the chart setup), bearish version:
   1. A swing high forms (buy-side liquidity sits above it).
   2. Price breaks DOWN through the swing low that made that high  -> CHoCH.
   3. Price rallies back and the latest candle wicks ABOVE the high but closes back below it -> sweep.
-  4. Entry = sweep candle close, SL = above the wick, TP = lowest low before the high (sell-side liquidity).
+  4. Must be the biggest high in the range (not an internal high).
+  5. Entry = sweep candle close, SL = above the wick + 0.5 ATR, TP = low of the CHoCH leg (nearest liquidity), RR capped at 5.
 Bullish is the mirror image.
 
 CRT (candle range theory) on the higher timeframe, bearish version:
   Candle 2 trades above candle 1's high, then closes back inside candle 1's range.
+  Only taken in the direction of the H4 trend (close vs 50 EMA).
   Entry = candle 2 close, SL = above candle 2's high, TP = candle 1's low.
 """
 from dataclasses import dataclass
@@ -51,7 +53,7 @@ def swing_points(high: np.ndarray, low: np.ndarray, n: int):
 
 
 def smc_sweep(df: pd.DataFrame, symbol: str, n: int = 3, lookback: int = 150,
-              min_rr: float = 2.0, sl_buffer_atr: float = 0.1) -> list[Setup]:
+              min_rr: float = 1.5, sl_buffer_atr: float = 0.5, max_rr: float = 5.0) -> list[Setup]:
     if len(df) < max(4 * n + 10, 30):
         return []
     w = df.tail(lookback)
@@ -67,11 +69,13 @@ def smc_sweep(df: pd.DataFrame, symbol: str, n: int = 3, lookback: int = 150,
     if swept:
         j = max(swept, key=lambda k: h[k])          # biggest high taken
         prior_lows = [k for k in sl if k < j]
-        if c[i] < h[j] and prior_lows:
+        major = h[j] >= h[:i].max()                  # fix 4: must be THE high of the range, not an internal one
+        if major and c[i] < h[j] and prior_lows:
             choch = l[prior_lows[-1]]                # the higher low that built the high
             if c[j + 1:i].min() < choch:             # structure broke before the sweep
-                t = int(np.argmin(l[:j]))
-                entry, stop, tp = c[i], h[i] + buf, l[t]
+                entry, stop = c[i], h[i] + buf
+                tp = l[j + 1:i].min()                    # fix 1: nearest liquidity = low of the CHoCH leg
+                tp = max(tp, entry - max_rr * (stop - entry))   # cap RR
                 if tp < entry:
                     rr = (entry - tp) / (stop - entry)
                     if rr >= min_rr:
@@ -82,11 +86,13 @@ def smc_sweep(df: pd.DataFrame, symbol: str, n: int = 3, lookback: int = 150,
     if swept:
         j = min(swept, key=lambda k: l[k])
         prior_highs = [k for k in sh if k < j]
-        if c[i] > l[j] and prior_highs:
+        major = l[j] <= l[:i].min()
+        if major and c[i] > l[j] and prior_highs:
             choch = h[prior_highs[-1]]
             if c[j + 1:i].max() > choch:
-                t = int(np.argmax(h[:j]))
-                entry, stop, tp = c[i], l[i] - buf, h[t]
+                entry, stop = c[i], l[i] - buf
+                tp = h[j + 1:i].max()
+                tp = min(tp, entry + max_rr * (entry - stop))
                 if tp > entry:
                     rr = (tp - entry) / (entry - stop)
                     if rr >= min_rr:
@@ -94,19 +100,22 @@ def smc_sweep(df: pd.DataFrame, symbol: str, n: int = 3, lookback: int = 150,
     return out
 
 
-def crt(df: pd.DataFrame, symbol: str, min_rr: float = 1.5, sl_buffer_atr: float = 0.1) -> list[Setup]:
-    if len(df) < 16:
+def crt(df: pd.DataFrame, symbol: str, min_rr: float = 1.5, sl_buffer_atr: float = 0.5,
+        trend_ema: int = 50) -> list[Setup]:
+    if len(df) < max(16, trend_ema):
         return []
     p, k = df.iloc[-2], df.iloc[-1]
+    ema = float(df["close"].tail(trend_ema * 3).ewm(span=trend_ema, adjust=False).mean().iloc[-1])
+    downtrend, uptrend = k.close < ema, k.close > ema     # fix 3: only trade with the H4 trend
     buf = atr(df) * sl_buffer_atr
     epoch = int(k["epoch"])
     out = []
-    if k.high > p.high and p.low < k.close < p.high:          # took the high, closed back inside
+    if downtrend and k.high > p.high and p.low < k.close < p.high:          # took the high, closed back inside
         entry, stop, tp = k.close, k.high + buf, p.low
         rr = (entry - tp) / (stop - entry)
         if rr >= min_rr:
             out.append(Setup(symbol, "CRT", "SELL", entry, stop, tp, rr, p.high, None, epoch))
-    if k.low < p.low and p.low < k.close < p.high:            # took the low, closed back inside
+    if uptrend and k.low < p.low and p.low < k.close < p.high:            # took the low, closed back inside
         entry, stop, tp = k.close, k.low - buf, p.high
         rr = (tp - entry) / (entry - stop)
         if rr >= min_rr:
