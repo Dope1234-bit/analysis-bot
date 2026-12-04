@@ -4,3 +4,4 @@ requests
 websockets>=12
 mplfinance
 matplotlib
+six
