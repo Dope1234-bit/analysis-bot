@@ -112,7 +112,46 @@ def main():
         draw(t, os.path.join(OUT, img))
         md.append(explain(t) + f"\n![chart]({img})\n")
         print(explain(t))
+    md.append("\n## Equity curves (every backtest trade)\n")
+    for (sym, strat), ts in group(trades).items():
+        img = f"equity_{sym}_{strat.replace(' ', '')}.png"
+        stats = equity(ts, sym, strat, os.path.join(OUT, img))
+        md.append(f"**{sym} {strat}:** {stats}\n\n![equity]({img})\n")
+        print(sym, strat, stats)
     open(os.path.join(OUT, "README.md"), "w").write("\n".join(md))
+
+
+def group(trades):
+    g = {}
+    for t in sorted(trades, key=lambda t: int(t["df"].epoch.iloc[t["i"]])):
+        g.setdefault((t["sym"], t["strat"]), []).append(t)
+    return g
+
+
+def equity(ts, sym, strat, path):
+    import matplotlib.pyplot as plt
+    import numpy as np
+    rs = np.array([t["r"] for t in ts])
+    eq = np.cumsum(rs)
+    dates = [datetime.fromtimestamp(int(t["df"].epoch.iloc[t["i"]]), timezone.utc) for t in ts]
+    peak = np.maximum.accumulate(np.r_[0, eq])[1:]
+    wins = int((rs > 0).sum())
+    stats = (f"{len(rs)} trades · win rate {wins / len(rs):.0%} · total {eq[-1]:+.1f}R · "
+             f"worst drawdown {float((peak - eq).max()):.1f}R · {dates[0]:%d %b %Y} to {dates[-1]:%d %b %Y}")
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.plot(dates, eq, color="#2ca02c" if eq[-1] > 0 else "#d62728", lw=2)
+    ax.fill_between(dates, eq, peak, color="#d62728", alpha=0.12, label="drawdown")
+    ax.axhline(0, color="#888", lw=0.8)
+    ax.set_title(f"{sym} {strat}: account growth in R (1R = amount risked per trade)", fontsize=12)
+    ax.set_ylabel("Total R")
+    ax.text(0.01, 0.97, stats, transform=ax.transAxes, va="top", fontsize=9,
+            bbox=dict(facecolor="white", edgecolor="#ccc"))
+    ax.grid(alpha=0.3)
+    ax.legend(loc="lower right")
+    fig.autofmt_xdate()
+    fig.savefig(path, dpi=110, bbox_inches="tight")
+    plt.close(fig)
+    return stats
 
 
 if __name__ == "__main__":
