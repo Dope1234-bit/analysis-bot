@@ -78,15 +78,17 @@ def is_fresh(epoch: int, granularity: int) -> bool:
 
 def scan(sent: set, dry_run: bool) -> int:
     found = 0
-    for sym in C.SYMBOLS:
+    for sym in dict.fromkeys(C.SMC_SYMBOLS + C.CRT_SYMBOLS):
         try:
             setups = []
-            ltf = get_candles(sym, C.LTF, 300, C.DERIV_APP_ID)
-            setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR)
-                       if is_fresh(s.candle_epoch, C.LTF)]
-            htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
-            setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.SL_BUFFER_ATR)
-                       if is_fresh(s.candle_epoch, C.HTF)]
+            if sym in C.SMC_SYMBOLS:
+                ltf = get_candles(sym, C.LTF, 300, C.DERIV_APP_ID)
+                setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR)
+                           if is_fresh(s.candle_epoch, C.LTF)]
+            if sym in C.CRT_SYMBOLS:
+                htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
+                setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.SL_BUFFER_ATR)
+                           if is_fresh(s.candle_epoch, C.HTF)]
             for s, df in setups:
                 if s.id in sent:
                     continue
@@ -114,6 +116,9 @@ def main() -> None:
     if a.chat_ids:
         return print_chat_ids(C.TELEGRAM_TOKEN)
     if not a.dry_run and not configured():
+        if a.once:   # scheduled run before alerts are set up: skip quietly instead of failing
+            print("Alerts not set up yet (add GMAIL_USER + GMAIL_APP_PASSWORD secrets). Skipping scan.")
+            return
         raise SystemExit("Alerts not set up: add GMAIL_USER + GMAIL_APP_PASSWORD (or Telegram secrets), or use --dry-run.")
 
     if a.test_alert:
@@ -121,7 +126,7 @@ def main() -> None:
 
     sent = load_sent()
     if not a.dry_run and not a.once:
-        notify(f"✅ Analysis bot online — scanning {len(C.SYMBOLS)} markets.", None, "Analysis bot online")
+        notify(f"✅ Analysis bot online — scanning {len(set(C.SMC_SYMBOLS + C.CRT_SYMBOLS))} markets.", None, "Analysis bot online")
     while True:
         n = scan(sent, a.dry_run)
         print(time.strftime("%H:%M:%S"), f"scan done, {n} new setup(s)")

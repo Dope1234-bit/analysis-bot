@@ -16,7 +16,7 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 # Deriv: 1089 is Deriv's public test app id. Register your own free one at api.deriv.com
 DERIV_APP_ID = os.getenv("DERIV_APP_ID") or "1089"
 
-# Markets to scan (Deriv symbol codes)
+# Markets the backtest checks (Deriv symbol codes)
 SYMBOLS = [
     "R_75",        # Volatility 75
     "R_100",       # Volatility 100
@@ -27,6 +27,10 @@ SYMBOLS = [
     "frxGBPUSD",
     "frxXAUUSD",   # Gold
 ]
+
+# Live alerts: only the markets where each strategy backtested positive (4 Dec 2026)
+CRT_SYMBOLS = ["R_75", "CRASH1000"]
+SMC_SYMBOLS = ["BOOM1000", "CRASH1000", "frxGBPUSD", "R_75"]   # small sample, still being proven
 
 # Timeframes in seconds
 LTF = 900      # M15 - liquidity sweep + CHoCH setup
