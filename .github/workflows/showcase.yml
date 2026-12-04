@@ -23,6 +23,7 @@ jobs:
         run: |
           git config user.name "analysis-bot"
           git config user.email "analysis-bot@users.noreply.github.com"
-          git pull --rebase -q
-          git add showcase
-          git diff --cached --quiet || (git commit -m "update showcase" && git push)
+          git add -A showcase
+          git diff --cached --quiet && exit 0
+          git commit -m "update showcase"
+          git pull --rebase -q && git push
