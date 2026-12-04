@@ -93,7 +93,7 @@ def main():
                               60, sym, "SMC Sweep")
         if sym in C.CRT_SYMBOLS:
             df = get_candles(sym, C.HTF, 5000, C.DERIV_APP_ID)
-            trades += collect(df, lambda d, s=sym: crt(d, s, C.CRT_MIN_RR, C.SL_BUFFER_ATR, C.TREND_EMA), 60, sym, "CRT")
+            trades += collect(df, lambda d, s=sym: crt(d, s, C.CRT_MIN_RR, C.CRT_SL_BUFFER_ATR, C.TREND_EMA), 60, sym, "CRT")
     trades.sort(key=lambda t: int(t["df"].epoch.iloc[t["i"]]), reverse=True)
     latest = {}                                   # newest setup from each market + strategy first, for variety
     for t in trades:

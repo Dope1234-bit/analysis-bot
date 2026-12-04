@@ -10,7 +10,7 @@ Bullish is the mirror image.
 
 CRT (candle range theory) on the higher timeframe, bearish version:
   Candle 2 trades above candle 1's high, then closes back inside candle 1's range.
-  Only taken in the direction of the H4 trend (close vs 50 EMA).
+  Optional trend filter: only trade in the direction of the H4 trend (close vs EMA).
   Entry = candle 2 close, SL = above candle 2's high, TP = candle 1's low.
 """
 from dataclasses import dataclass
@@ -102,11 +102,14 @@ def smc_sweep(df: pd.DataFrame, symbol: str, n: int = 3, lookback: int = 150,
 
 def crt(df: pd.DataFrame, symbol: str, min_rr: float = 1.5, sl_buffer_atr: float = 0.5,
         trend_ema: int = 50) -> list[Setup]:
-    if len(df) < max(16, trend_ema):
+    if len(df) < max(16, trend_ema or 0):
         return []
     p, k = df.iloc[-2], df.iloc[-1]
-    ema = float(df["close"].tail(trend_ema * 3).ewm(span=trend_ema, adjust=False).mean().iloc[-1])
-    downtrend, uptrend = k.close < ema, k.close > ema     # fix 3: only trade with the H4 trend
+    if trend_ema:   # optional: only trade with the H4 trend (0 = off)
+        ema = float(df["close"].tail(trend_ema * 3).ewm(span=trend_ema, adjust=False).mean().iloc[-1])
+        downtrend, uptrend = k.close < ema, k.close > ema
+    else:
+        downtrend = uptrend = True
     buf = atr(df) * sl_buffer_atr
     epoch = int(k["epoch"])
     out = []

@@ -29,8 +29,8 @@ SYMBOLS = [
 ]
 
 # Live alerts: only the markets where each strategy backtested positive (4 Dec 2026)
-CRT_SYMBOLS = ["R_75", "CRASH1000"]   # update after the v2 backtest
-SMC_SYMBOLS = ["BOOM1000", "CRASH1000", "frxGBPUSD", "R_75"]   # small sample, still being proven
+CRT_SYMBOLS = ["R_75", "CRASH1000"]   # ~1 year of H4 data, positive on both
+SMC_SYMBOLS = []                      # off: too few trades to prove an edge yet
 
 # Timeframes in seconds
 LTF = 900      # M15 - liquidity sweep + CHoCH setup
@@ -41,9 +41,10 @@ SWING_N = 3          # candles each side to confirm a swing high/low
 LOOKBACK = 150       # candles the SMC detector looks back over
 MIN_RR = 1.5         # minimum reward:risk for an SMC alert
 MAX_RR = 5.0         # SMC target is capped at this RR
-TREND_EMA = 50       # CRT only trades with price vs this H4 EMA
-CRT_MIN_RR = 1.2     # minimum reward:risk for a CRT alert
-SL_BUFFER_ATR = 0.25 # stop goes this fraction of ATR beyond the sweep wick
+TREND_EMA = 0        # CRT trend filter (H4 EMA length); 0 = off. Tested at 50: it made results worse
+CRT_MIN_RR = 1.5     # minimum reward:risk for a CRT alert
+SL_BUFFER_ATR = 0.25 # SMC: stop goes this fraction of ATR beyond the sweep wick
+CRT_SL_BUFFER_ATR = 0.1  # CRT: same, for the H4 candle wick
 
 # Alerts only fire for candles that closed within this many seconds (GitHub runs can start a few minutes late)
 FRESH_WINDOW = int(os.getenv("FRESH_WINDOW") or 1020)
