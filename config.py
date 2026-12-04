@@ -42,8 +42,8 @@ LOOKBACK = 150       # candles the SMC detector looks back over
 MIN_RR = 1.5         # minimum reward:risk for an SMC alert
 MAX_RR = 5.0         # SMC target is capped at this RR
 TREND_EMA = 50       # CRT only trades with price vs this H4 EMA
-CRT_MIN_RR = 1.5     # minimum reward:risk for a CRT alert
-SL_BUFFER_ATR = 0.5  # stop goes this fraction of ATR beyond the sweep wick
+CRT_MIN_RR = 1.2     # minimum reward:risk for a CRT alert
+SL_BUFFER_ATR = 0.25 # stop goes this fraction of ATR beyond the sweep wick
 
 # Alerts only fire for candles that closed within this many seconds (GitHub runs can start a few minutes late)
 FRESH_WINDOW = int(os.getenv("FRESH_WINDOW") or 1020)
