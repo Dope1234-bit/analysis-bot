@@ -5,11 +5,12 @@ import json
 import pandas as pd
 import websockets
 
-URL = "wss://ws.derivws.com/websockets/v3?app_id={}"
+# Deriv's public market-data gateway (no login or app id needed)
+URL = "wss://api.derivws.com/trading/v1/options/ws/public"
 
 
 async def _fetch(symbol: str, granularity: int, count: int, app_id: str) -> dict:
-    async with websockets.connect(URL.format(app_id), open_timeout=20) as ws:
+    async with websockets.connect(URL, open_timeout=20, max_size=2**24) as ws:
         await ws.send(json.dumps({
             "ticks_history": symbol,
             "style": "candles",
