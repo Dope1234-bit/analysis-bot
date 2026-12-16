@@ -1,4 +1,4 @@
-"""Analysis bot: scans Deriv markets every M15 close and sends setups to Telegram.
+"""Analysis bot: scans Deriv markets every M15 close and sends setups to your phone (ntfy), Gmail or Telegram.
 
   python bot.py --chat-ids   # find your Telegram chat id
   python bot.py --once       # one scan, then exit
@@ -6,6 +6,7 @@
   python bot.py              # run forever
 """
 import argparse
+import glob
 import json
 import os
 import time
@@ -17,6 +18,7 @@ from chart import render
 from data import get_candles
 from detector import crt, smc_sweep
 from emailer import send_email
+from ntfy import plain, send_ntfy
 from telegram import print_chat_ids, send_photo, send_text
 
 STATE_FILE = "sent.json"
@@ -57,20 +59,43 @@ def caption(s) -> str:
     return "\n".join(lines)
 
 
-def notify(text: str, image: str | None, subject: str) -> None:
+def channels() -> list[str]:
+    """Every alert channel that's set up. ntfy push alerts are used whenever NTFY_TOPIC is set."""
+    out = []
     if C.NOTIFY == "telegram":
-        if image:
-            send_photo(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, image, text)
-        else:
-            send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text)
-    else:
-        send_email(C.GMAIL_USER, C.GMAIL_APP_PASSWORD, C.ALERT_TO, subject, text, image)
+        if C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID:
+            out.append("telegram")
+    elif C.GMAIL_USER and C.GMAIL_APP_PASSWORD:
+        out.append("email")
+    if C.NTFY_TOPIC:
+        out.append("ntfy")
+    return out
+
+
+def notify(text: str, image: str | None, subject: str, urgent: bool = False) -> None:
+    """Send to every channel that's set up. Only fails if none of them worked."""
+    chans, errors = channels(), []
+    for ch in chans:
+        try:
+            if ch == "telegram":
+                if image:
+                    send_photo(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, image, text)
+                else:
+                    send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text)
+            elif ch == "email":
+                send_email(C.GMAIL_USER, C.GMAIL_APP_PASSWORD, C.ALERT_TO, subject, text, image)
+            else:
+                send_ntfy(C.NTFY_SERVER, C.NTFY_TOPIC, subject, plain(text), image, 4 if urgent else None)
+        except Exception as e:
+            errors.append(f"{ch}: {e}")
+    if errors:
+        print("Alert channel failed:", "; ".join(errors))
+        if len(errors) == len(chans):
+            raise RuntimeError("no alert channel worked")
 
 
 def configured() -> bool:
-    if C.NOTIFY == "telegram":
-        return bool(C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID)
-    return bool(C.GMAIL_USER and C.GMAIL_APP_PASSWORD)
+    return bool(channels())
 
 
 def is_fresh(epoch: int, granularity: int) -> bool:
@@ -102,7 +127,7 @@ def scan(sent: set, dry_run: bool) -> int:
                 if dry_run:
                     print(caption(s), "\n->", path, "\n")
                 else:
-                    notify(caption(s), path, f"{s.direction} {s.symbol} — {s.strategy} (RR 1:{s.rr:.1f})")
+                    notify(caption(s), path, f"{s.direction} {s.symbol} — {s.strategy} (RR 1:{s.rr:.1f})", urgent=True)
                 sent.add(s.id)
                 found += 1
         except Exception:
@@ -123,12 +148,14 @@ def main() -> None:
         return print_chat_ids(C.TELEGRAM_TOKEN)
     if not a.dry_run and not configured():
         if a.once:   # scheduled run before alerts are set up: skip quietly instead of failing
-            print("Alerts not set up yet (add GMAIL_USER + GMAIL_APP_PASSWORD secrets). Skipping scan.")
+            print("Alerts not set up yet (add the NTFY_TOPIC secret, or GMAIL_USER + GMAIL_APP_PASSWORD). Skipping scan.")
             return
-        raise SystemExit("Alerts not set up: add GMAIL_USER + GMAIL_APP_PASSWORD (or Telegram secrets), or use --dry-run.")
+        raise SystemExit("Alerts not set up: add NTFY_TOPIC, or GMAIL_USER + GMAIL_APP_PASSWORD (or Telegram secrets), or use --dry-run.")
 
     if a.test_alert:
-        return notify("✅ Test alert — your analysis bot can reach you.", None, "Analysis bot test")
+        sample = next(iter(sorted(glob.glob("showcase/*.png"))), None)   # proves charts get through too
+        return notify("✅ Test alert — your analysis bot can reach you." + ("\n(The chart is an old sample.)" if sample else ""),
+                      sample, "Analysis bot test")
 
     sent = load_sent()
     if not a.dry_run and not a.once:

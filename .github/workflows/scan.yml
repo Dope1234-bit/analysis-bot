@@ -25,6 +25,7 @@ jobs:
           NOTIFY: ${{ secrets.NOTIFY }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}
       - name: Remember sent alerts
         run: |

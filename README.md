@@ -9,18 +9,22 @@ Scans Deriv markets every 15 minutes on GitHub's free servers and emails you a c
 Alerts only. It never places trades. No PC needed, and your phone doesn't have to stay on.
 
 ## Phone setup
-1. **Gmail app password:** turn on 2-Step Verification on your Google account, then go to
-   myaccount.google.com/apppasswords → create one called "analysis bot" → copy the 16-letter password.
+1. **Alerts, pick one (or both):**
+   - **ntfy push notifications (easiest, no phone number):** install the ntfy app (Play Store or App Store), tap +,
+     and subscribe to a hard-to-guess topic name such as `libz-` plus 12 random letters and numbers
+     (letters, numbers, - and _ only). Anyone who knows the name can read your alerts.
+   - **Gmail:** turn on 2-Step Verification on your Google account, then go to
+     myaccount.google.com/apppasswords → create one called "analysis bot" → copy the 16-letter password.
 2. **GitHub:** create a free account, then a **public** repo called `analysis-bot` with these files in it.
 3. **Secrets:** in the repo, go to Settings → Secrets and variables → Actions → New repository secret, and add:
-   - `GMAIL_USER` = your Gmail address
-   - `GMAIL_APP_PASSWORD` = the 16-letter app password
-   - `ALERT_TO` (optional) = a different address to receive the alerts
-4. **Test:** go to Actions → Test alert → Run workflow. You should get an email within a minute.
+   - `NTFY_TOPIC` = your ntfy topic name (for push alerts), and/or
+   - `GMAIL_USER` = your Gmail address and `GMAIL_APP_PASSWORD` = the 16-letter app password
+   - `ALERT_TO` (optional) = a different address to receive the email alerts
+4. **Test:** go to Actions → Test alert → Run workflow. You should get a notification (or email) with a sample chart within a minute.
 5. **Backtest:** go to Actions → Backtest → Run workflow (leave it on `ALL`) and open the finished run to see the results table.
 6. **Go live:** go to Actions → Scan markets → Enable. After that it runs by itself every 15 minutes.
 
-To use Telegram later instead: add the secrets `NOTIFY` = `telegram`, `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
+Alerts go to every channel you've set up. To use Telegram instead of Gmail: add the secrets `NOTIFY` = `telegram`, `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
 
 ## Tuning (config.py — you can edit it in the GitHub app)
 `SYMBOLS`: delete the markets that backtested negative.

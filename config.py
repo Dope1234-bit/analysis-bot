@@ -1,7 +1,7 @@
 """Settings for the analysis bot. Edit these or set them as environment variables."""
 import os
 
-# Where alerts go: "email" (Gmail) or "telegram"
+# Where alerts go: "email" (Gmail) or "telegram". ntfy push alerts are added whenever NTFY_TOPIC is set.
 NOTIFY = os.getenv("NOTIFY") or "email"
 
 # Gmail: use a Google app password (myaccount.google.com/apppasswords), NOT your normal password
@@ -12,6 +12,11 @@ ALERT_TO = os.getenv("ALERT_TO") or GMAIL_USER
 # Telegram (optional): get the token from @BotFather, then run `python bot.py --chat-ids` to find your chat id
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+
+# ntfy push alerts (free app, no account or phone number): subscribe to a hard-to-guess topic in the app
+# and put the same name in the NTFY_TOPIC secret. Letters, numbers, - and _ only.
+NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")
+NTFY_SERVER = os.getenv("NTFY_SERVER") or "https://ntfy.sh"
 
 # Deriv: 1089 is Deriv's public test app id. Register your own free one at api.deriv.com
 DERIV_APP_ID = os.getenv("DERIV_APP_ID") or "1089"
