@@ -31,6 +31,7 @@ class Setup:
     key_level: float   # the level that got swept
     choch_level: float | None
     candle_epoch: int
+    note: str = ""     # one-line "why" for the alert (the Bible strategy fills it in)
 
     @property
     def id(self) -> str:

@@ -3,15 +3,29 @@ on:
   workflow_dispatch:
     inputs:
       symbol:
-        description: "Deriv symbol (e.g. R_75) or ALL"
+        description: "Deriv symbol (e.g. R_75, frxEURUSD) or ALL"
         default: "ALL"
       strategy:
-        description: "smc or crt (ignored when ALL)"
-        default: "smc"
+        description: "Strategy (ignored when ALL)"
+        type: choice
+        options: [bible, crt, smc]
+        default: bible
+      luck:
+        description: "Luck check: shuffled copies to test (0 = off)"
+        default: "100"
+      spread:
+        description: "Cost per trade in price units (0.0001 = 1 pip on EURUSD; 0 = none)"
+        default: "0"
+      count:
+        description: "Candles to fetch (more than 5000 is fetched in pages)"
+        default: "5000"
+      until:
+        description: "Only use candles before this date, e.g. 2026-01-01 (blank = up to now)"
+        default: ""
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,6 +33,12 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python backtest.py --symbol "${{ inputs.symbol }}" --strategy "${{ inputs.strategy }}"
+      - run: python backtest.py --symbol "$SYMBOL" --strategy "$STRATEGY" --luck "$LUCK" --spread "$SPREAD" --count "$COUNT" --until "$UNTIL"
         env:
+          SYMBOL: ${{ inputs.symbol }}
+          STRATEGY: ${{ inputs.strategy }}
+          LUCK: ${{ inputs.luck }}
+          SPREAD: ${{ inputs.spread }}
+          COUNT: ${{ inputs.count }}
+          UNTIL: ${{ inputs.until }}
           DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}

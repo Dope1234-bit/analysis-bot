@@ -46,5 +46,18 @@ CRT_MIN_RR = 1.5     # minimum reward:risk for a CRT alert
 SL_BUFFER_ATR = 0.25 # SMC: stop goes this fraction of ATR beyond the sweep wick
 CRT_SL_BUFFER_ATR = 0.1  # CRT: same, for the H4 candle wick
 
+# ---- Candlestick Bible strategy (bible.py): TREND + LEVEL + SIGNAL
+# Off until a market passes BOTH the backtest and the luck check (Actions -> Backtest -> strategy bible).
+BIBLE_SYMBOLS = []
+BIBLE_TF = 3600            # H1 signals (book: trade the 1H / 4H / daily, never the 5-minute)
+BIBLE_HTF = 86400          # D1 trend (book: read the daily before you trade the 1H)
+BIBLE_SWING_N = 3          # candles each side to confirm a swing (structure, levels, targets)
+BIBLE_MIN_RR = 2.0         # book: skip anything under 2:1
+BIBLE_MAX_RR = 5.0         # target is capped at this RR
+BIBLE_MIN_CONFLUENCE = 1   # levels the signal must reject: S/R, Fib 50-61.8%, 21 MA (book: 1 or 2 is enough)
+BIBLE_SL_BUFFER_ATR = 0.1  # stop goes this fraction of ATR beyond the pattern
+BIBLE_SIGNALS = ["PIN", "ENGULF", "IB_FAKE", "IB_BRK"]   # pin bar, engulfing, inside-bar fakey, inside-bar breakout
+BIBLE_COUNT = 1500         # H1 candles pulled per live scan (about 2 months: enough for the D1 trend)
+
 # Alerts only fire for candles that closed within this many seconds (GitHub runs can start a few minutes late)
 FRESH_WINDOW = int(os.getenv("FRESH_WINDOW") or 1020)
