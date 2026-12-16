@@ -17,7 +17,7 @@ on:
         description: "Cost per trade in price units (0.0001 = 1 pip on EURUSD; 0 = none)"
         default: "0"
       count:
-        description: "Candles to fetch (more than 5000 is fetched in pages)"
+        description: "Candles to fetch (more than 2000 is fetched in pages)"
         default: "5000"
       until:
         description: "Only use candles before this date, e.g. 2026-01-01 (blank = up to now)"

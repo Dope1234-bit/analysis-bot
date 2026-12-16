@@ -108,7 +108,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--symbol", default="ALL", help="a Deriv symbol, or ALL")
     ap.add_argument("--strategy", choices=["smc", "crt", "bible"], default="smc")
-    ap.add_argument("--count", type=int, default=5000, help="candles to test (over 5000 is fetched in pages)")
+    ap.add_argument("--count", type=int, default=5000, help="candles to test (over 2000 is fetched in pages)")
     ap.add_argument("--luck", type=int, default=0, help="luck check: number of shuffled copies to test (0 = off)")
     ap.add_argument("--spread", type=float, default=0.0, help="cost per trade in price units (0 = none)")
     ap.add_argument("--until", default="", help="only use candles before this date, e.g. 2026-01-01")
