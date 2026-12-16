@@ -12,6 +12,7 @@ import time
 import traceback
 
 import config as C
+from bible import bible, settings_from
 from chart import render
 from data import get_candles
 from detector import crt, smc_sweep
@@ -43,11 +44,12 @@ def caption(s) -> str:
     icon = "🔴" if s.direction == "SELL" else "🟢"
     lines = [
         f"{icon} <b>{s.direction} {s.symbol}</b> — {s.strategy}",
+        *([s.note] if s.note else []),
         f"Entry: <code>{fmt(s.entry)}</code>",
         f"SL: <code>{fmt(s.sl)}</code>",
         f"TP: <code>{fmt(s.tp)}</code>",
         f"RR: <b>1:{s.rr:.1f}</b>",
-        f"Swept level: {fmt(s.key_level)}",
+        f"{'Level' if s.strategy == 'Bible' else 'Swept level'}: {fmt(s.key_level)}",
     ]
     if s.choch_level is not None:
         lines.append(f"CHoCH level: {fmt(s.choch_level)}")
@@ -78,7 +80,7 @@ def is_fresh(epoch: int, granularity: int) -> bool:
 
 def scan(sent: set, dry_run: bool) -> int:
     found = 0
-    for sym in dict.fromkeys(C.SMC_SYMBOLS + C.CRT_SYMBOLS):
+    for sym in dict.fromkeys(C.SMC_SYMBOLS + C.CRT_SYMBOLS + C.BIBLE_SYMBOLS):
         try:
             setups = []
             if sym in C.SMC_SYMBOLS:
@@ -89,6 +91,10 @@ def scan(sent: set, dry_run: bool) -> int:
                 htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
                 setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.CRT_SL_BUFFER_ATR, C.TREND_EMA)
                            if is_fresh(s.candle_epoch, C.HTF)]
+            if sym in C.BIBLE_SYMBOLS:
+                sig = get_candles(sym, C.BIBLE_TF, C.BIBLE_COUNT, C.DERIV_APP_ID)
+                setups += [(s, sig) for s in bible(sig, sym, **settings_from(C))
+                           if is_fresh(s.candle_epoch, C.BIBLE_TF)]
             for s, df in setups:
                 if s.id in sent:
                     continue
@@ -126,7 +132,7 @@ def main() -> None:
 
     sent = load_sent()
     if not a.dry_run and not a.once:
-        notify(f"✅ Analysis bot online — scanning {len(set(C.SMC_SYMBOLS + C.CRT_SYMBOLS))} markets.", None, "Analysis bot online")
+        notify(f"✅ Analysis bot online — scanning {len(set(C.SMC_SYMBOLS + C.CRT_SYMBOLS + C.BIBLE_SYMBOLS))} markets.", None, "Analysis bot online")
     while True:
         n = scan(sent, a.dry_run)
         print(time.strftime("%H:%M:%S"), f"scan done, {n} new setup(s)")

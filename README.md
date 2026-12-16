@@ -4,6 +4,8 @@ Scans Deriv markets every 15 minutes on GitHub's free servers and emails you a c
 - **SMC Sweep (M15):** swing high/low → CHoCH → liquidity sweep candle. TP = the opposite liquidity.
 - **CRT (H4):** a candle sweeps the previous candle's high/low and closes back inside. TP = the other side of the range.
 
+- **Bible (H1, D1 trend):** The Candlestick Trading Bible's trend + level + signal method (see below). Off until a market passes the luck check.
+
 Alerts only. It never places trades. No PC needed, and your phone doesn't have to stay on.
 
 ## Phone setup
@@ -23,6 +25,26 @@ To use Telegram later instead: add the secrets `NOTIFY` = `telegram`, `TELEGRAM_
 ## Tuning (config.py — you can edit it in the GitHub app)
 `SYMBOLS`: delete the markets that backtested negative.
 `MIN_RR`, `CRT_MIN_RR`, `SWING_N`, `SL_BUFFER_ATR`, `LTF`/`HTF`.
+`BIBLE_SYMBOLS` turns the Bible strategy on for a market; `BIBLE_*` are its settings.
+
+## The Bible strategy (bible.py)
+Rules from The Candlestick Trading Bible, with the trend read as BoS / CHoCH structure:
+- **Trend (D1):** a close above the last swing high = BoS / CHoCH up, below the last swing low = down. Only trades with it.
+- **Level (H1):** the signal candle must reject an old swing level (resistance turned support), the 50–61.8% Fib zone, or the 21 MA.
+- **Signal:** pin bar, engulfing bar, inside-bar false breakout, or inside-bar breakout.
+- **Trade:** entry at the close, SL just past the pattern, TP at the next swing. Skipped under 2:1 (the book's rule).
+
+## Luck check (do this before switching anything on)
+Patterns, structure and levels all read the *order* candles came in. The luck check shuffles that order
+(each candle keeps its size and shape), reruns the same strategy 100+ times, and tells you how many
+shuffles did as well as the real result. If shuffled candles do just as well, the "edge" is luck.
+
+On your phone: **Actions → Backtest → Run workflow**, pick the symbol and strategy, set `luck` to 200.
+1. Only add a market to `CRT_SYMBOLS` / `BIBLE_SYMBOLS` if the luck check shows **p ≤ 0.01**. Testing many markets
+   or settings makes lucky winners: with 8 markets, expect one or two to look good by chance.
+2. Then confirm on candles it has never seen: raise `count` and set `until` to a date before the period you tuned on,
+   or watch 2–3 months of live alerts.
+3. Set `spread` to your broker's spread (in price units) so trading costs are counted.
 
 ## Good to know
 - GitHub's scheduled runs can start a few minutes late, and the alert says which candle it's from. Check price before you enter.
