@@ -7,6 +7,7 @@
   python bot.py              # run forever
 """
 import argparse
+import html
 import glob
 import json
 import os
@@ -62,12 +63,12 @@ def caption(s) -> str:
 
 
 def channels() -> list[str]:
-    """Every alert channel that's set up. ntfy push alerts are used whenever NTFY_TOPIC is set."""
+    """Every alert channel that's set up: Telegram whenever its token and chat id are set, ntfy whenever
+    NTFY_TOPIC is set, email when Gmail is set (unless NOTIFY says telegram)."""
     out = []
-    if C.NOTIFY == "telegram":
-        if C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID:
-            out.append("telegram")
-    elif C.GMAIL_USER and C.GMAIL_APP_PASSWORD:
+    if C.TELEGRAM_TOKEN and C.TELEGRAM_CHAT_ID:
+        out.append("telegram")
+    if C.GMAIL_USER and C.GMAIL_APP_PASSWORD and C.NOTIFY != "telegram":
         out.append("email")
     if C.NTFY_TOPIC:
         out.append("ntfy")
@@ -80,10 +81,13 @@ def notify(text: str, image: str | None, subject: str, urgent: bool = False) -> 
     for ch in chans:
         try:
             if ch == "telegram":
-                if image:
+                if image and len(text) <= 1024:            # Telegram's limit for a photo caption
                     send_photo(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, image, text)
+                elif image:
+                    send_photo(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, image, f"<b>{html.escape(subject)}</b>")
+                    send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text[:4096])
                 else:
-                    send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text)
+                    send_text(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID, text[:4096])
             elif ch == "email":
                 send_email(C.GMAIL_USER, C.GMAIL_APP_PASSWORD, C.ALERT_TO, subject, text, image)
             else:
@@ -146,7 +150,7 @@ def say(text: str, subject: str, dry_run: bool) -> None:
         print(text, "\n")
         return
     try:
-        notify(text, None, subject)
+        notify(html.escape(text, quote=False), None, subject)
     except Exception as e:
         print("Message not sent:", e)
 
