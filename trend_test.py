@@ -21,7 +21,7 @@ import os
 import numpy as np
 import pandas as pd
 
-from history import load
+from history import MARKETS, load
 from luck import shuffle_candles
 from trend import HOLD, SPREAD, breakout, breakout_equity, momentum
 
@@ -40,16 +40,26 @@ def usable(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+KEYS = ("b_all", "b_post", "m_all", "m_post", "b0_all", "b0_post", "m0_all", "m0_post")
+
+
 def score(df: pd.DataFrame, spread: float, hold: float) -> dict:
+    """Totals in R after all costs (b_, m_) and with the spread only, no holding cost (b0_, m0_)."""
     trades = breakout(df, spread, hold)
-    mom = momentum(df, spread, hold)
+    mom, mom0 = momentum(df, spread, hold), momentum(df, spread, 0.0)
+    b0 = [t.r_gross - cost_r(t, spread, 0.0) for t in trades]
+    post = [t.entry_date >= SPLIT for t in trades]
+    late, late0 = mom.index >= SPLIT, mom0.index >= SPLIT
     return {
-        "trades": trades,
-        "mom": mom,
+        "trades": trades, "mom": mom, "mom0": mom0,
         "b_all": sum(t.r for t in trades),
-        "b_post": sum(t.r for t in trades if t.entry_date >= SPLIT),
+        "b_post": sum(t.r for t, p in zip(trades, post) if p),
         "m_all": float(mom["r"].sum()),
-        "m_post": float(mom.loc[mom.index >= SPLIT, "r"].sum()),
+        "m_post": float(mom.loc[late, "r"].sum()),
+        "b0_all": sum(b0),
+        "b0_post": sum(r for r, p in zip(b0, post) if p),
+        "m0_all": float(mom0["r"].sum()),
+        "m0_post": float(mom0.loc[late0, "r"].sum()),
     }
 
 
@@ -94,15 +104,14 @@ def main():
     real = {m: score(data[m], a.spread, a.hold) for m in names}
 
     # Luck check: the same rules on shuffled copies of every market.
-    keys = ("b_all", "b_post", "m_all", "m_post")
-    fake = np.zeros((a.shuffles, len(names), 4))
+    fake = np.zeros((a.shuffles, len(names), len(KEYS)))
     fake_b_eq, fake_m_eq = [], []
     for k in range(a.shuffles):
         b_curves, m_rows = [], []
         for j, m in enumerate(names):
             sdf = shuffle_candles(data[m], seed=100_000 * (j + 1) + k, keep_gaps=True)
             s = score(sdf, a.spread, a.hold)
-            fake[k, j] = [s[x] for x in keys]
+            fake[k, j] = [s[x] for x in KEYS]
             b_curves.append(breakout_equity(sdf, s["trades"]))
             m_rows.append(s["mom"]["r"].rename(m))
         fake_b_eq.append(pd.concat(b_curves, axis=1).ffill().fillna(0).sum(axis=1))
@@ -167,6 +176,32 @@ def main():
     for j, m in enumerate(names):
         pm = p_value(real[m]["m_all"], fake[:, j, 2]) if a.shuffles else float("nan")
         out.append(f"| {m} | {len(real[m]['mom'])} | {real[m]['m_all']:+.1f}R | {real[m]['m_post']:+.1f}R | {pm:.2f} |")
+
+    # ---------- Extra detail (not part of the pass rules) ----------
+    def total(key, idx=None):
+        cols = range(len(names)) if idx is None else idx
+        return sum(real[names[j]][key] for j in cols), fake[:, list(cols), KEYS.index(key)].sum(axis=1)
+    out += ["", "### Extra detail: is it the costs or the edge? (not part of the pass rules)", "",
+            "| Rule | Costs | Whole history | Luck p | Since 2013 | Luck p |", "|---|---|---|---|---|---|"]
+    for rule, b in (("Breakout", "b"), ("Momentum", "m")):
+        for label, k in (("spread only", b + "0"), (f"spread + {a.hold:.0%}/yr holding", b)):
+            (ra, fa), (rp, fp) = total(k + "_all"), total(k + "_post")
+            pa = p_value(ra, fa) if a.shuffles else float("nan")
+            pp = p_value(rp, fp) if a.shuffles else float("nan")
+            out.append(f"| {rule} | {label} | {ra:+.0f}R | {pa:.3f} | {rp:+.0f}R | {pp:.3f} |")
+    groups = {}
+    for j, m in enumerate(names):
+        groups.setdefault(MARKETS.get(m, ("", "", "other"))[2], []).append(j)
+    out += ["", "Since 2013 by market type:", "",
+            "| Type | Breakout, spread only | Breakout, all costs | Momentum, spread only | Momentum, all costs |",
+            "|---|---|---|---|---|"]
+    for g, idx in groups.items():
+        cells = []
+        for k in ("b0_post", "b_post", "m0_post", "m_post"):
+            r_, f_ = total(k, idx)
+            cells.append(f"{r_:+.0f}R (p {p_value(r_, f_):.2f})" if a.shuffles else f"{r_:+.0f}R")
+        label = {"forex": "Forex", "metal": "Gold & silver", "energy": "Oil", "index": "Stock indices"}.get(g, g)
+        out.append(f"| {label} ({len(idx)}) | " + " | ".join(cells) + " |")
 
     text = "\n".join(out)
     print(text)
