@@ -5,8 +5,11 @@ on:
       shuffles:
         description: "Luck check: shuffled copies per test"
         default: "200"
+      only:
+        description: "Only strategies whose name contains this (blank = all)"
+        default: ""
   push:
-    branches: [survey]
+    branches: [origin-test]
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -36,9 +39,10 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt yfinance
-      - run: python survey.py --group "${{ matrix.group }}" --out results --shuffles "$SHUFFLES"
+      - run: python survey.py --group "${{ matrix.group }}" --out results --shuffles "$SHUFFLES" --only "$ONLY"
         env:
           SHUFFLES: ${{ inputs.shuffles || '200' }}
+          ONLY: ${{ github.event_name == 'push' && 'Origin' || inputs.only }}
           DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}
       - uses: actions/upload-artifact@v4
         with:

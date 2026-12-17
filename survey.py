@@ -36,6 +36,7 @@ from backtest import simulate
 from bible import scan as bible_scan, settings_from
 from detector import Setup, smc_sweep
 from luck import shuffle_candles
+from origin import origin_all
 from trend import breakout, momentum
 
 HOLD = 0.03                                     # overnight / swap cost, fraction of position per year
@@ -137,6 +138,9 @@ def strategies(source: str, symbol: str, cls: str) -> dict:
             "CRT H4": (14400, lambda d: pattern_trades(d, crt_scan(d, symbol), sp)),
             "Bible H1": (3600, lambda d: pattern_trades(d, bible_scan(d, symbol, **bs), sp)),
             "SMC M15": (900, lambda d: pattern_trades(d, smc_scan(d, symbol), sp)),
+            "Origin M15": (900, lambda d: pattern_trades(d, origin_all(d, symbol), sp)),
+            "Origin H1": (3600, lambda d: pattern_trades(d, origin_all(d, symbol), sp)),
+            "Origin H4": (14400, lambda d: pattern_trades(d, origin_all(d, symbol), sp)),
         }
     slow = {
         "Breakout D1": (86400, lambda d: [(t.r_gross, t.r) for t in breakout(d, sp, HOLD)]),
@@ -148,6 +152,7 @@ def strategies(source: str, symbol: str, cls: str) -> dict:
         "CRT D1": (86400, lambda d: pattern_trades(d, crt_scan(d, symbol), sp)),
         "Bible D1": (86400, lambda d: pattern_trades(d, bible_daily(d, symbol), sp)),
         "SMC D1": (86400, lambda d: pattern_trades(d, smc_scan(d, symbol), sp)),
+        "Origin D1": (86400, lambda d: pattern_trades(d, origin_all(d, symbol), sp)),
         **slow,
     }
 
@@ -168,6 +173,7 @@ def evaluate(task) -> dict:
         "gross": float(sum(g for g, _ in res)), "net": net,
         "p": float((np.sum(fake >= net) + 1) / (shuffles + 1)) if shuffles else None,
         "fake_median": float(np.median(fake)) if shuffles else None,
+        "fake": [round(float(x), 2) for x in fake],
         "seconds": round(time.time() - t0, 1),
     }
 
@@ -199,7 +205,7 @@ def load_market(source: str, market: str, tf: int) -> pd.DataFrame:
     return df
 
 
-def run_group(group: int, out: str, shuffles: int):
+def run_group(group: int, out: str, shuffles: int, only: str = ""):
     from history import MARKETS
     os.makedirs(out, exist_ok=True)
     tasks, errors = [], []
@@ -207,6 +213,8 @@ def run_group(group: int, out: str, shuffles: int):
         cls = DERIV[market] if source == "deriv" else MARKETS[market][2]
         cache = {}
         for name, (tf, _) in strategies(source, market, cls).items():
+            if only and only not in name:
+                continue
             try:
                 if tf not in cache:
                     cache[tf] = load_market(source, market, tf)
@@ -271,6 +279,25 @@ def report(folder: str):
         ts = [t for t in table if t[3] == name and t[0] != "too few trades"]
         lines.append(f"| {name} | {len(ts)} | {sum(t[0] in ('PASS', 'failed on unseen data') for t in ts)} "
                      f"| {sum(t[0] == 'PASS' for t in ts)} | {sum(t[5]['net'] for t in ts):+.0f}R |")
+    # Pooled: all markets of one type added up, shuffle k of every market added up for the luck check
+    pools = {}
+    for (source, market, name), v in pairs:
+        if "fake" in v["found"]:
+            pools.setdefault((name, v["found"]["class"]), []).append(v)
+    if pools:
+        lines += ["", "### Pooled: all markets of a type added up", "",
+                  "| Strategy | Type | Markets | Found: trades, net, p | Unseen: trades, net, p | Verdict |", "|---|---|---|---|---|---|"]
+        for (name, cls), vs in sorted(pools.items()):
+            cells, oks = [], []
+            for st in ("found", "unseen"):
+                net = sum(v[st]["net"] for v in vs)
+                fk = np.sum([v[st]["fake"] for v in vs], axis=0)
+                p = (np.sum(fk >= net) + 1) / (len(fk) + 1)
+                n = sum(v[st]["trades"] for v in vs)
+                cells.append(f"{n}, {net:+.1f}R, {p:.3f}")
+                oks.append(net > 0 and p <= 0.05 and n >= MIN_TRADES)
+            verd = "PASS" if all(oks) else ("failed on unseen data" if oks[0] else "fail")
+            lines.append(f"| {name} | {cls} | {len(vs)} | {cells[0]} | {cells[1]} | {verd} |")
     lines += ["", "### Every pair", "",
               "| Verdict | Strategy | Market | Found: trades, net, p | Unseen: trades, net, p |", "|---|---|---|---|---|"]
     for verd, source, market, name, f, u in table:
@@ -280,8 +307,9 @@ def report(folder: str):
         lines += ["", "### No data", ""] + [f"- {e['market']} {e['strategy']}: {e['error']}" for e in errors]
     text = "\n".join(lines)
     print(text)
+    slim = lambda r: {k: v for k, v in r.items() if k != "fake"}  # noqa: E731
     print("SURVEY_JSON " + json.dumps([{"verdict": t[0], "source": t[1], "market": t[2], "strategy": t[3],
-                                         "found": t[4], "unseen": t[5]} for t in table], separators=(",", ":")))
+                                         "found": slim(t[4]), "unseen": slim(t[5])} for t in table], separators=(",", ":")))
     path = os.getenv("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a") as f:
@@ -295,13 +323,14 @@ def main():
     ap.add_argument("--shuffles", type=int, default=200)
     ap.add_argument("--report")
     ap.add_argument("--list-groups", action="store_true")
+    ap.add_argument("--only", default="", help="run only strategies whose name contains this")
     a = ap.parse_args()
     if a.list_groups:
         print(json.dumps(list(range(len(groups())))))
     elif a.report:
         report(a.report)
     else:
-        run_group(a.group, a.out, a.shuffles)
+        run_group(a.group, a.out, a.shuffles, a.only)
 
 
 if __name__ == "__main__":
