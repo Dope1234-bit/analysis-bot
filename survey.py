@@ -5,11 +5,17 @@ Every strategy runs on each half separately (costs taken off), and each half get
 check: the same candles shuffled 200 times (trends and patterns destroyed, sizes kept).
 
 A strategy/market PASSES only if, in BOTH halves: it made money after costs, beat at least 95% of
-its shuffles, and took at least 20 trades. Testing ~180 pairs this way, luck alone would pass
-about 180 x 5% x 5% = 0.45 of them, so one pass is a maybe; several strong ones would be news.
+its shuffles, and took at least 20 trades. Testing ~160 pairs this way, luck alone would pass
+about 160 x 5% x 5% = 0.4 of them, so one pass is a maybe; several strong ones would be news.
 
   Deriv (about a year of candles): CRT on H4, Bible on H1 (D1 trend), SMC sweep on M15.
   Yahoo (20-37 years of daily candles): CRT, Bible (weekly trend), SMC sweep, breakout, momentum.
+
+Yahoo's daily FOREX candles are mis-built: since about 2011 each one is dated a day late and its close
+doesn't belong with its own high and low (checked against Deriv's daily candles, survey_check on the
+survey-check branch). Candle-pattern rules read exactly that, and on those candles CRT "won" in every
+pair while losing on Deriv's real candles for the same days. So on Yahoo forex only the slow rules run
+(breakout and momentum, which use closes days or months apart).
 
   python survey.py --group 0 --out results          # one GitHub job runs one group of markets
   python survey.py --report results                 # the league table
@@ -132,12 +138,17 @@ def strategies(source: str, symbol: str, cls: str) -> dict:
             "Bible H1": (3600, lambda d: pattern_trades(d, bible_scan(d, symbol, **bs), sp)),
             "SMC M15": (900, lambda d: pattern_trades(d, smc_scan(d, symbol), sp)),
         }
+    slow = {
+        "Breakout D1": (86400, lambda d: [(t.r_gross, t.r) for t in breakout(d, sp, HOLD)]),
+        "Momentum": (86400, lambda d: (lambda m: list(zip(m["r_gross"], m["r"])))(momentum(d, sp, HOLD))),
+    }
+    if cls == "forex":                             # see the note at the top: no candle patterns on these
+        return slow
     return {
         "CRT D1": (86400, lambda d: pattern_trades(d, crt_scan(d, symbol), sp)),
         "Bible D1": (86400, lambda d: pattern_trades(d, bible_daily(d, symbol), sp)),
         "SMC D1": (86400, lambda d: pattern_trades(d, smc_scan(d, symbol), sp)),
-        "Breakout D1": (86400, lambda d: [(t.r_gross, t.r) for t in breakout(d, sp, HOLD)]),
-        "Momentum": (86400, lambda d: (lambda m: list(zip(m["r_gross"], m["r"])))(momentum(d, sp, HOLD))),
+        **slow,
     }
 
 
