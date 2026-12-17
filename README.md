@@ -50,6 +50,15 @@ On your phone: **Actions → Backtest → Run workflow**, pick the symbol and st
    or watch 2–3 months of live alerts.
 3. Set `spread` to your broker's spread (in price units) so trading costs are counted.
 
+## Paper trading (paper.py)
+Every alert is logged in `paper.json` as if you took it, and scored by itself: entry at the signal candle's close
+(like the backtests), stop hit first = −1R, target hit first = +RR, both in one candle = a loss. Results are after
+estimated costs (spread + 3% a year in overnight fees).
+- You get a message each time a paper trade closes, and a scorecard every 7 days with a luck check on the same candles.
+- After 13 weeks: a verdict. PASS only if the strategy made money after costs **and** beat 95% of shuffled copies.
+- Scorecard any time: **Actions → Paper scorecard → Run workflow**.
+- Turn it off with a `PAPER` secret set to `off` (close messages only: `PAPER_CLOSE_ALERTS` = `off`).
+
 ## Good to know
 - GitHub's scheduled runs can start a few minutes late, and the alert says which candle it's from. Check price before you enter.
 - If the repo gets no activity for 60 days, GitHub pauses the schedule. The bot's own commits count as activity, but if it stops, open Actions and enable the workflow again.

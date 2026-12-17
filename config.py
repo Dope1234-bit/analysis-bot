@@ -66,3 +66,9 @@ BIBLE_COUNT = 1500         # H1 candles pulled per live scan (about 2 months: en
 
 # Alerts only fire for candles that closed within this many seconds (GitHub runs can start a few minutes late)
 FRESH_WINDOW = int(os.getenv("FRESH_WINDOW") or 1020)
+
+# Paper trading (paper.py): every alert is logged and scored as if you took it, in paper.json.
+# A scorecard comes every 7 days and a verdict after 13 weeks. Set PAPER=off to stop it.
+PAPER = (os.getenv("PAPER") or "on") != "off"
+PAPER_CLOSE_ALERTS = (os.getenv("PAPER_CLOSE_ALERTS") or "on") != "off"   # a message when a paper trade closes
+PAPER_SHUFFLES = int(os.getenv("PAPER_SHUFFLES") or 200)                   # luck check size

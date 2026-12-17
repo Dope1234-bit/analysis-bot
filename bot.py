@@ -3,6 +3,7 @@
   python bot.py --chat-ids   # find your Telegram chat id
   python bot.py --once       # one scan, then exit
   python bot.py --dry-run    # scan forever but save charts locally instead of sending
+  python bot.py --paper-report   # send the paper trading scorecard now
   python bot.py              # run forever
 """
 import argparse
@@ -13,6 +14,7 @@ import time
 import traceback
 
 import config as C
+import paper
 from bible import bible, settings_from
 from chart import render
 from data import get_candles
@@ -103,24 +105,24 @@ def is_fresh(epoch: int, granularity: int) -> bool:
     return time.time() - (epoch + granularity) < C.FRESH_WINDOW
 
 
-def scan(sent: set, dry_run: bool) -> int:
+def scan(sent: set, dry_run: bool, book: dict | None = None) -> int:
     found = 0
     for sym in dict.fromkeys(C.SMC_SYMBOLS + C.CRT_SYMBOLS + C.BIBLE_SYMBOLS):
         try:
             setups = []
             if sym in C.SMC_SYMBOLS:
                 ltf = get_candles(sym, C.LTF, 300, C.DERIV_APP_ID)
-                setups += [(s, ltf) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR, C.MAX_RR)
+                setups += [(s, ltf, C.LTF) for s in smc_sweep(ltf, sym, C.SWING_N, C.LOOKBACK, C.MIN_RR, C.SL_BUFFER_ATR, C.MAX_RR)
                            if is_fresh(s.candle_epoch, C.LTF)]
             if sym in C.CRT_SYMBOLS:
                 htf = get_candles(sym, C.HTF, 60, C.DERIV_APP_ID)
-                setups += [(s, htf) for s in crt(htf, sym, C.CRT_MIN_RR, C.CRT_SL_BUFFER_ATR, C.TREND_EMA)
+                setups += [(s, htf, C.HTF) for s in crt(htf, sym, C.CRT_MIN_RR, C.CRT_SL_BUFFER_ATR, C.TREND_EMA)
                            if is_fresh(s.candle_epoch, C.HTF)]
             if sym in C.BIBLE_SYMBOLS:
                 sig = get_candles(sym, C.BIBLE_TF, C.BIBLE_COUNT, C.DERIV_APP_ID)
-                setups += [(s, sig) for s in bible(sig, sym, **settings_from(C))
+                setups += [(s, sig, C.BIBLE_TF) for s in bible(sig, sym, **settings_from(C))
                            if is_fresh(s.candle_epoch, C.BIBLE_TF)]
-            for s, df in setups:
+            for s, df, tf in setups:
                 if s.id in sent:
                     continue
                 path = render(df, s, f"charts/{s.id.replace('|', '_')}.png")
@@ -129,11 +131,43 @@ def scan(sent: set, dry_run: bool) -> int:
                 else:
                     notify(caption(s), path, f"{s.direction} {s.symbol} — {s.strategy} (RR 1:{s.rr:.1f})", urgent=True)
                 sent.add(s.id)
+                if book is not None:
+                    paper.add(book, s, tf)
                 found += 1
         except Exception:
             print(f"[{sym}] error:\n{traceback.format_exc()}")
     save_sent(sent)
     return found
+
+
+def say(text: str, subject: str, dry_run: bool) -> None:
+    """A plain message (no chart). Paper trading messages must never stop a scan."""
+    if dry_run:
+        print(text, "\n")
+        return
+    try:
+        notify(text, None, subject)
+    except Exception as e:
+        print("Message not sent:", e)
+
+
+def fetch(symbol: str, tf: int, count: int):
+    return get_candles(symbol, tf, count, C.DERIV_APP_ID)
+
+
+def paper_round(book: dict, dry_run: bool) -> None:
+    """Close paper trades that hit their stop or target; send the weekly scorecard when it's due."""
+    now = time.time()
+    for t in paper.update(book, fetch, now):
+        if C.PAPER_CLOSE_ALERTS:
+            say(paper.closed_text(t, book), f"Paper trade closed: {t['symbol']} {t['r_net']:+.2f}R", dry_run)
+    final = paper.is_final(book, now)
+    if final or paper.card_due(book, now):
+        say(paper.scorecard(book, fetch, now, C.PAPER_SHUFFLES, final),
+            "Paper trading verdict" if final else "Paper trading scorecard", dry_run)
+        book["last_card"] = int(now)
+        book["verdict_sent"] = book.get("verdict_sent") or final
+    paper.save(book)
 
 
 def main() -> None:
@@ -142,6 +176,7 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--chat-ids", action="store_true")
     ap.add_argument("--test-alert", action="store_true", help="send one test message and exit")
+    ap.add_argument("--paper-report", action="store_true", help="send the paper trading scorecard now and exit")
     a = ap.parse_args()
 
     if a.chat_ids:
@@ -157,12 +192,29 @@ def main() -> None:
         return notify("✅ Test alert — your analysis bot can reach you." + ("\n(The chart is an old sample.)" if sample else ""),
                       sample, "Analysis bot test")
 
+    if a.paper_report:
+        book, new = paper.load()
+        if new:
+            return say("📒 Paper trading hasn't started yet: it starts with the next scan.", "Paper trading", a.dry_run)
+        return say(paper.scorecard(book, fetch, time.time(), C.PAPER_SHUFFLES), "Paper trading scorecard", a.dry_run)
+
     sent = load_sent()
+    book = None
+    if C.PAPER:
+        book, new = paper.load()
+        if new:
+            say(f"📒 Paper trading is on. Every alert from now is scored as if you took it. A scorecard comes "
+                f"every 7 days, and the verdict on {paper.date_str(book['started'] + paper.WEEKS * paper.WEEK)}.",
+                "Paper trading is on", a.dry_run)
+            paper.save(book)
     if not a.dry_run and not a.once:
         notify(f"✅ Analysis bot online — scanning {len(set(C.SMC_SYMBOLS + C.CRT_SYMBOLS + C.BIBLE_SYMBOLS))} markets.", None, "Analysis bot online")
     while True:
-        n = scan(sent, a.dry_run)
-        print(time.strftime("%H:%M:%S"), f"scan done, {n} new setup(s)")
+        n = scan(sent, a.dry_run, book)
+        if book is not None:
+            paper_round(book, a.dry_run)
+        print(time.strftime("%H:%M:%S"), f"scan done, {n} new setup(s)"
+              + (f", {len(book['open'])} paper trade(s) open" if book is not None else ""))
         if a.once:
             break
         time.sleep(C.LTF - (time.time() % C.LTF) + 5)   # wake 5s after the next M15 close
