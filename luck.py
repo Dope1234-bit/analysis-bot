@@ -8,11 +8,26 @@ what the backtest found is what luck looks like on this market, not an edge.
 import numpy as np
 
 
-def shuffle_candles(df, seed: int):
-    """Same candles, random order, chained so each one opens where the last one closed."""
+def shuffle_candles(df, seed: int, keep_gaps: bool = False):
+    """Same candles, random order, chained so each one opens where the last one closed.
+
+    keep_gaps=True (for daily candles): each candle also keeps its overnight gap from the close
+    before it, so the shuffled market has exactly the same total move and the same day-to-day sizes.
+    """
     rng = np.random.default_rng(seed)
     o, h, l, c = (df[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     up, down, move = np.log(h / o), np.log(l / o), np.log(c / o)
+    if keep_gaps:
+        gap = np.log(o[1:] / c[:-1])
+        p = rng.permutation(len(df) - 1) + 1          # the first candle stays first
+        step = gap[p - 1] + move[p]                    # close-to-close move of each shuffled day
+        closes = c[0] * np.exp(np.concatenate([[0.0], np.cumsum(step)]))
+        opens = np.concatenate([[o[0]], closes[:-1] * np.exp(gap[p - 1])])
+        p = np.concatenate([[0], p])
+        out = df.copy()
+        out["open"], out["high"] = opens, opens * np.exp(up[p])
+        out["low"], out["close"] = opens * np.exp(down[p]), closes
+        return out
     p = rng.permutation(len(df))
     up, down, move = up[p], down[p], move[p]
     opens = o[0] * np.exp(np.concatenate([[0.0], np.cumsum(move[:-1])]))

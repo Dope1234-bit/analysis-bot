@@ -81,6 +81,7 @@ def clean(df: pd.DataFrame, asset: str) -> tuple[pd.DataFrame, dict]:
     df["high"] = df[["open", "high", "low", "close"]].max(axis=1)
     df["low"] = df[["open", "high", "low", "close"]].min(axis=1)
 
+    df = df[df.index < pd.Timestamp.now(tz="UTC").tz_localize(None).normalize()]   # today's candle isn't finished
     rng = np.log(df["high"] / df["low"])
     wild = rng > 8 * rng.rolling(50, min_periods=10).median()
     notes = {"spikes_dropped": dropped, "opens_fixed": int(broken.sum()),

@@ -50,6 +50,19 @@ On your phone: **Actions → Backtest → Run workflow**, pick the symbol and st
    or watch 2–3 months of live alerts.
 3. Set `spread` to your broker's spread (in price units) so trading costs are counted.
 
+## Trend test (trend.py, trend_test.py)
+Deriv keeps about a year of candles, too little to judge slow strategies. The trend test pulls 20–35 years of
+free daily candles from Yahoo (7 forex majors, gold, silver, Brent oil, 6 stock indices) and runs two
+trend-following rules from published research, unchanged:
+- **Breakout:** close at a 100-day high → buy next open (100-day low → sell). Stop 3 ATR. Out after a close at a 50-day low/high.
+- **Momentum:** each month, long if the market is up over 12 months, short if down.
+
+Costs come off every trade (0.05% spread, 3% a year for holding overnight), then the luck check shuffles every
+market 200 times. A rule passes only if it makes money after costs overall **and** since 2013 (after the research
+came out), beats 95% of the shuffles, and wins in at least half the markets.
+
+On your phone: **Actions → Trend test → Run workflow**. Results show on the run's page.
+
 ## Good to know
 - GitHub's scheduled runs can start a few minutes late, and the alert says which candle it's from. Check price before you enter.
 - If the repo gets no activity for 60 days, GitHub pauses the schedule. The bot's own commits count as activity, but if it stops, open Actions and enable the workflow again.
