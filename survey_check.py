@@ -12,7 +12,8 @@ from data import get_candles
 from history import MARKETS, clean, from_yahoo
 from survey import HOLD, SPREAD, crt_scan
 
-PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD"]
+PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD", "US500", "GOLD"]
+CLASS = {"US500": "index", "GOLD": "metal"}
 
 
 def trades(df, spread):
@@ -53,7 +54,7 @@ def with_epoch(df):
 
 yearly = {}
 for m in PAIRS:
-    y, _ = clean(from_yahoo(MARKETS[m][0]), "forex")
+    y, _ = clean(from_yahoo(MARKETS[m][0]), CLASS.get(m, "forex"))
     y = with_epoch(y)
     d = get_candles(MARKETS[m][1], 86400, 5000, C.DERIV_APP_ID)
     d.index = d.index.tz_localize(None).normalize()
@@ -62,9 +63,17 @@ for m in PAIRS:
     both = yo["close"].pct_change().to_frame("y").join(do["close"].pct_change().to_frame("d"), how="inner").dropna()
     print(f"\n=== {m}: Deriv daily {d.index[0]:%Y-%m-%d}..{d.index[-1]:%Y-%m-%d} ({len(d)}), overlap {start:%Y-%m-%d}..{end:%Y-%m-%d}")
     print(f"  daily-move correlation Yahoo vs Deriv: {both.y.corr(both.d):.3f} over {len(both)} days")
+    yr, dr = yo["close"].pct_change(), do["close"].pct_change()
+    lags = {k: yr.shift(k).to_frame("y").join(dr.to_frame("d"), how="inner").dropna().corr().iloc[0, 1] for k in (-2, -1, 0, 1, 2)}
+    wk = yo["close"].resample("W-FRI").last().pct_change().to_frame("y").join(
+        do["close"].resample("W-FRI").last().pct_change().to_frame("d"), how="inner").dropna()
+    print("  correlation with Yahoo shifted by k days: " + ", ".join(f"k={k}: {v:.2f}" for k, v in lags.items())
+          + f" | weekly moves: {wk.y.corr(wk.d):.2f}")
+    print(f"  last 3 closes Yahoo: {[round(x, 5) for x in yo['close'].tail(3)]} on {[f'{d:%m-%d}' for d in yo.index[-3:]]}; "
+          f"Deriv: {[round(x, 5) for x in do['close'].tail(3)]} on {[f'{d:%m-%d}' for d in do.index[-3:]]}")
     for name, part in (("Yahoo", yo), ("Deriv", do)):
         print(f"  {name} candles: " + ", ".join(f"{k} {v:.3f}" for k, v in shape(part).items()))
-    sp = SPREAD["forex"]
+    sp = SPREAD[CLASS.get(m, "forex")]
     print(f"  CRT D1 on Yahoo, overlap: {summary(trades(yo, sp))}")
     print(f"  CRT D1 on Deriv, overlap: {summary(trades(do, sp))}")
     tr = trades(y, sp)
