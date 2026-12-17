@@ -100,12 +100,18 @@ def breakout_equity(df: pd.DataFrame, trades: list[Trade]) -> pd.Series:
     return pd.Series(eq, index=df.index)
 
 
-def momentum(df: pd.DataFrame, spread=SPREAD, hold=HOLD, months=LOOKBACK_MONTHS) -> pd.DataFrame:
-    """One row per month held: side, result in R before and after costs (dated at that month's end)."""
+def momentum(df: pd.DataFrame, spread=SPREAD, hold=HOLD, months=LOOKBACK_MONTHS,
+             always_long=False) -> pd.DataFrame:
+    """One row per month held: side, result in R before and after costs (dated at that month's end).
+
+    always_long=True is the benchmark: the same months, size and costs, but always a buy.
+    """
     c = df["close"]
     var = (c.pct_change() ** 2).ewm(com=VOL_COM, min_periods=VOL_COM).mean()
     me = c.groupby(c.index.to_period("M")).tail(1)              # last close of each month
     side = np.sign(me / me.shift(months) - 1)
+    if always_long:
+        side = side.abs().where(side.isna(), 1.0)
     sigma = np.sqrt(var.reindex(me.index) * DAYS_PER_MONTH)     # usual one-month move, known at month end
     nxt = me.shift(-1) / me - 1                                 # what the next month did
     flip = (side != side.shift(1)).astype(float) * side.abs()

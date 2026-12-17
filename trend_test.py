@@ -40,13 +40,14 @@ def usable(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-KEYS = ("b_all", "b_post", "m_all", "m_post", "b0_all", "b0_post", "m0_all", "m0_post")
+KEYS = ("b_all", "b_post", "m_all", "m_post", "b0_all", "b0_post", "m0_all", "m0_post", "l_all", "l_post")
 
 
 def score(df: pd.DataFrame, spread: float, hold: float) -> dict:
     """Totals in R after all costs (b_, m_) and with the spread only, no holding cost (b0_, m0_)."""
     trades = breakout(df, spread, hold)
     mom, mom0 = momentum(df, spread, hold), momentum(df, spread, 0.0)
+    long_only = momentum(df, spread, hold, always_long=True)
     b0 = [t.r_gross - cost_r(t, spread, 0.0) for t in trades]
     post = [t.entry_date >= SPLIT for t in trades]
     late, late0 = mom.index >= SPLIT, mom0.index >= SPLIT
@@ -60,6 +61,8 @@ def score(df: pd.DataFrame, spread: float, hold: float) -> dict:
         "b0_post": sum(r for r, p in zip(b0, post) if p),
         "m0_all": float(mom0["r"].sum()),
         "m0_post": float(mom0.loc[late0, "r"].sum()),
+        "l_all": float(long_only["r"].sum()),
+        "l_post": float(long_only.loc[long_only.index >= SPLIT, "r"].sum()),
     }
 
 
@@ -115,7 +118,7 @@ def main():
             b_curves.append(breakout_equity(sdf, s["trades"]))
             m_rows.append(s["mom"]["r"].rename(m))
         fake_b_eq.append(pd.concat(b_curves, axis=1).ffill().fillna(0).sum(axis=1))
-        fake_m_eq.append(pd.concat(m_rows, axis=1).mean(axis=1).cumsum())
+        fake_m_eq.append(pd.concat(m_rows, axis=1).sum(axis=1).cumsum())
         if (k + 1) % 20 == 0:
             print(f"luck check: {k + 1}/{a.shuffles} shuffles done", flush=True)
 
@@ -192,12 +195,13 @@ def main():
     groups = {}
     for j, m in enumerate(names):
         groups.setdefault(MARKETS.get(m, ("", "", "other"))[2], []).append(j)
-    out += ["", "Since 2013 by market type:", "",
-            "| Type | Breakout, spread only | Breakout, all costs | Momentum, spread only | Momentum, all costs |",
-            "|---|---|---|---|---|"]
+    out += ["", "Since 2013 by market type (last column: always long, same months, size and costs as momentum):", "",
+            "| Type | Breakout, spread only | Breakout, all costs | Momentum, spread only | Momentum, all costs "
+            "| Always long, all costs |",
+            "|---|---|---|---|---|---|"]
     for g, idx in groups.items():
         cells = []
-        for k in ("b0_post", "b_post", "m0_post", "m_post"):
+        for k in ("b0_post", "b_post", "m0_post", "m_post", "l_post"):
             r_, f_ = total(k, idx)
             cells.append(f"{r_:+.0f}R (p {p_value(r_, f_):.2f})" if a.shuffles else f"{r_:+.0f}R")
         label = {"forex": "Forex", "metal": "Gold & silver", "energy": "Oil", "index": "Stock indices"}.get(g, g)
@@ -217,7 +221,7 @@ def main():
         q = (lambda p: [round(float(v), 1) for v in f.quantile(p, axis=1)]) if f is not None else (lambda p: [])
         return {"dates": [f"{d:%Y-%m}" for d in idx], "real": [round(float(v), 1) for v in real_curve.resample("ME").last()],
                 "p5": q(0.05), "p50": q(0.5), "p95": q(0.95)}
-    chart = {"breakout": band(fake_b_eq, b_eq), "momentum": band(fake_m_eq, port.cumsum())}
+    chart = {"breakout": band(fake_b_eq, b_eq), "momentum": band(fake_m_eq, mom.sum(axis=1).cumsum())}
     print("CHART_DATA " + json.dumps(chart, separators=(",", ":")))
 
 
