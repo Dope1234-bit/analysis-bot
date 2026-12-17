@@ -1,0 +1,29 @@
+name: Paper scorecard
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: "Only show it here on GitHub, don't send it (true/false)"
+        default: "false"
+jobs:
+  card:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python bot.py --paper-report $([ "$PREVIEW" = "true" ] && echo --dry-run)
+        env:
+          PREVIEW: ${{ inputs.preview }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          ALERT_TO: ${{ secrets.ALERT_TO }}
+          NOTIFY: ${{ secrets.NOTIFY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}
