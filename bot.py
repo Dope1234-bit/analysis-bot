@@ -22,7 +22,7 @@ from data import get_candles
 from detector import crt, smc_sweep
 from emailer import send_email
 from ntfy import plain, send_ntfy
-from telegram import print_chat_ids, send_photo, send_text
+from telegram import diagnose, print_chat_ids, send_photo, send_text
 
 STATE_FILE = "sent.json"
 os.makedirs("charts", exist_ok=True)
@@ -192,6 +192,8 @@ def main() -> None:
         raise SystemExit("Alerts not set up: add NTFY_TOPIC, or GMAIL_USER + GMAIL_APP_PASSWORD (or Telegram secrets), or use --dry-run.")
 
     if a.test_alert:
+        if C.TELEGRAM_TOKEN:
+            print(diagnose(C.TELEGRAM_TOKEN, C.TELEGRAM_CHAT_ID))
         sample = next(iter(sorted(glob.glob("showcase/*.png"))), None)   # proves charts get through too
         return notify("✅ Test alert — your analysis bot can reach you." + ("\n(The chart is an old sample.)" if sample else ""),
                       sample, "Analysis bot test")
