@@ -1,5 +1,6 @@
 """Settings for the analysis bot. Edit these or set them as environment variables."""
 import os
+import re
 
 # Where alerts go: "email" (Gmail) or "telegram". ntfy push alerts are added whenever NTFY_TOPIC is set.
 NOTIFY = os.getenv("NOTIFY") or "email"
@@ -10,8 +11,11 @@ GMAIL_APP_PASSWORD = os.getenv("GMAIL_APP_PASSWORD", "")
 ALERT_TO = os.getenv("ALERT_TO") or GMAIL_USER
 
 # Telegram (optional): get the token from @BotFather, then run `python bot.py --chat-ids` to find your chat id
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
-TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+if TELEGRAM_CHAT_ID and not TELEGRAM_CHAT_ID.startswith("@"):     # "Id: 123456789" pasted whole still works
+    _m = re.search(r"-?\d{5,}", TELEGRAM_CHAT_ID)
+    TELEGRAM_CHAT_ID = _m.group(0) if _m else TELEGRAM_CHAT_ID
 
 # ntfy push alerts (free app, no account or phone number): subscribe to a hard-to-guess topic in the app
 # and put the same name in the NTFY_TOPIC secret. Letters, numbers, - and _ only.
