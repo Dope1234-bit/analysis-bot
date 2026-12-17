@@ -1,0 +1,30 @@
+name: Trend test
+on:
+  workflow_dispatch:
+    inputs:
+      shuffles:
+        description: "Luck check: shuffled copies of every market (0 = off)"
+        default: "200"
+  push:
+    branches: [trend-test]
+jobs:
+  trend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt yfinance
+      - run: python history.py --out prices
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prices
+          path: prices/
+          retention-days: 1
+      - if: hashFiles('trend_test.py') != ''
+        run: python trend_test.py --data prices --shuffles "$SHUFFLES"
+        env:
+          SHUFFLES: ${{ inputs.shuffles || '200' }}
