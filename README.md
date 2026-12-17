@@ -24,7 +24,7 @@ Alerts only. It never places trades. No PC needed, and your phone doesn't have t
 5. **Backtest:** go to Actions → Backtest → Run workflow (leave it on `ALL`) and open the finished run to see the results table.
 6. **Go live:** go to Actions → Scan markets → Enable. After that it runs by itself every 15 minutes.
 
-Alerts go to every channel you've set up. To use Telegram instead of Gmail: add the secrets `NOTIFY` = `telegram`, `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`.
+Alerts go to every channel you've set up. Telegram: add the secrets `TELEGRAM_TOKEN` (from @BotFather) and `TELEGRAM_CHAT_ID` (your id from @userinfobot), then press Start in your bot's chat once.
 
 ## Tuning (config.py — you can edit it in the GitHub app)
 `SYMBOLS`: delete the markets that backtested negative.
