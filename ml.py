@@ -237,7 +237,14 @@ def run(group: str, tf: int, out: str, shuffles: int, fetch=None):
     parts = []
     for m in GROUPS[group]:
         try:
-            df = fetch(m, tf, count)
+            for attempt in range(6):                  # Deriv says "too many requests" when jobs run side by side
+                try:
+                    df = fetch(m, tf, count)
+                    break
+                except Exception as e:
+                    if "429" not in str(e) or attempt == 5:
+                        raise
+                    time.sleep(30 * (attempt + 1))
             parts.append(dataset(m, group, df, tf))
             print(f"{m}: {len(df)} candles {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d}", flush=True)
         except Exception as e:

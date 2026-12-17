@@ -10,8 +10,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [synthetic, forex, metal, index]
-        tf: [900, 3600]
+        include:
+          - {group: synthetic, tf: 3600}
+          - {group: index, tf: 900}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
