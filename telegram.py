@@ -39,3 +39,21 @@ def print_chat_ids(token: str) -> None:
             print(chat["id"], chat.get("title") or chat.get("username") or chat.get("first_name"))
     if not seen:
         print("No messages yet. Send your bot a message on Telegram, then run this again.")
+
+
+def diagnose(token: str, chat_id: str) -> str:
+    """One line for the log: which bot the token belongs to, and whether your chat id has talked to it.
+    Never prints the token or anyone's chat id."""
+    try:
+        me = requests.get(API.format(token, "getMe"), timeout=30).json()
+    except Exception as e:
+        return f"Telegram check failed: {e}"
+    if not me.get("ok"):
+        return f"Telegram says the token is wrong: {me.get('description', '')}"
+    bot = me["result"].get("username", "?")
+    ups = requests.get(API.format(token, "getUpdates"), timeout=30).json().get("result", [])
+    chats = {str(((u.get("message") or u.get("my_chat_member") or u.get("channel_post") or {}).get("chat") or {}).get("id"))
+             for u in ups} - {"None"}
+    found = str(chat_id) in chats
+    return (f"Telegram bot: @{bot} (open https://t.me/{bot} and press Start). Chats that messaged it lately: "
+            f"{len(chats)}. Your TELEGRAM_CHAT_ID is {'one of them' if found else 'NOT one of them'}.")
