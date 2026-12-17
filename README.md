@@ -63,6 +63,12 @@ came out), beats 95% of the shuffles, and wins in at least half the markets.
 
 On your phone: **Actions → Trend test → Run workflow**. Results show on the run's page.
 
+## Survey (survey.py): every strategy on every market
+CRT (H4), Bible (H1) and SMC (M15) on ~35 Deriv markets (synthetics, forex, gold, silver, indices), plus CRT,
+Bible, SMC, breakout and momentum on 20–37 years of daily Yahoo candles. Each market is split in half: a
+strategy passes only if it makes money after costs **and** beats 95% of shuffles in the first half **and**
+again in the second half it never saw. Runs as parallel GitHub jobs: **Actions → Survey → Run workflow**.
+
 ## Good to know
 - GitHub's scheduled runs can start a few minutes late, and the alert says which candle it's from. Check price before you enter.
 - If the repo gets no activity for 60 days, GitHub pauses the schedule. The bot's own commits count as activity, but if it stops, open Actions and enable the workflow again.

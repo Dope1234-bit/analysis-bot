@@ -1,0 +1,63 @@
+name: Survey
+on:
+  workflow_dispatch:
+    inputs:
+      shuffles:
+        description: "Luck check: shuffled copies per test"
+        default: "200"
+  push:
+    branches: [survey]
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.g.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - id: g
+        run: echo "groups=$(python survey.py --list-groups)" >> "$GITHUB_OUTPUT"
+  run:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJson(needs.plan.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt yfinance
+      - run: python survey.py --group "${{ matrix.group }}" --out results --shuffles "$SHUFFLES"
+        env:
+          SHUFFLES: ${{ inputs.shuffles || '200' }}
+          DERIV_APP_ID: ${{ secrets.DERIV_APP_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: survey-${{ matrix.group }}
+          path: results/
+          retention-days: 3
+  report:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: survey-*
+          path: results
+      - run: python survey.py --report results
