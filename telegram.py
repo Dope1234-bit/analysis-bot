@@ -4,17 +4,28 @@ import requests
 API = "https://api.telegram.org/bot{}/{}"
 
 
+def _check(r) -> None:
+    """Raise with Telegram's own reason (e.g. "chat not found"), never with the token-bearing URL."""
+    if r.ok:
+        return
+    try:
+        reason = r.json().get("description", "")
+    except Exception:
+        reason = r.text[:200]
+    raise RuntimeError(f"Telegram said {r.status_code}: {reason}")
+
+
 def send_photo(token: str, chat_id: str, path: str, caption: str) -> None:
     with open(path, "rb") as f:
         r = requests.post(API.format(token, "sendPhoto"),
                           data={"chat_id": chat_id, "caption": caption, "parse_mode": "HTML"},
                           files={"photo": f}, timeout=30)
-    r.raise_for_status()
+    _check(r)
 
 
 def send_text(token: str, chat_id: str, text: str) -> None:
-    requests.post(API.format(token, "sendMessage"),
-                  data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=30).raise_for_status()
+    _check(requests.post(API.format(token, "sendMessage"),
+                         data={"chat_id": chat_id, "text": text, "parse_mode": "HTML"}, timeout=30))
 
 
 def print_chat_ids(token: str) -> None:
