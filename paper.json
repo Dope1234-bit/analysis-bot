@@ -2,7 +2,21 @@
  "started": 1797479613,
  "last_card": 1797479613,
  "verdict_sent": false,
- "open": [],
+ "open": [
+  {
+   "id": "CRASH1000|CRT|BUY|1797566400",
+   "symbol": "CRASH1000",
+   "strategy": "CRT",
+   "tf": 14400,
+   "direction": "BUY",
+   "entry": 5531.445,
+   "sl": 5515.679364285714,
+   "tp": 5555.829,
+   "rr": 1.547,
+   "signal_epoch": 1797566400,
+   "logged": 1797580840
+  }
+ ],
  "closed": [
   {
    "id": "CRASH1000|CRT|BUY|1797508800",
