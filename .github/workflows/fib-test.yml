@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        symbol: [BOOM1000, CRASH1000, BOOM500, CRASH500, BOOM300N, CRASH300N]
+        symbol: [BOOM1000, CRASH1000, BOOM500, CRASH500]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

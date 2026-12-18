@@ -159,6 +159,7 @@ def main():
     ap.add_argument("--symbols", default="BOOM1000,CRASH1000,BOOM500,CRASH500,BOOM300N,CRASH300N")
     ap.add_argument("--count", type=int, default=105000)
     ap.add_argument("--shuffles", type=int, default=200)
+    ap.add_argument("--years", action="store_true", help="also break results down by quarter, drift side only")
     a = ap.parse_args()
     variants = [(2.0, "0"), (2.0, "50"), (3.0, "0"), (3.0, "50")]
     for sym in a.symbols.split(","):
@@ -169,6 +170,21 @@ def main():
         days = (df.index[-1] - df.index[0]).days
         print(f"\n=== {sym} M5: {len(df)} candles, {df.index[0]:%Y-%m-%d} to {df.index[-1]:%Y-%m-%d} ({days} days)")
         half = len(df) // 2
+        print(f"    price {df['close'].iloc[0]:.1f} -> {df['close'].iloc[-1]:.1f} "
+              f"({(df['close'].iloc[-1] / df['close'].iloc[0] - 1) * 100:+.1f}%)")
+        if a.years:
+            drift = "SELL" if sym.startswith("BOOM") else "BUY"
+            for k, stop in [(2.0, "50"), (3.0, "50")]:
+                tr = [t for t in run(df, k, stop, detail=True) if t[1] == drift]
+                q = pd.Series([t[3] for t in tr], index=pd.to_datetime([t[0] for t in tr], unit="s"))
+                print(f"\n  [{drift} only, strong>={k:.0f}x, stop at {stop}] {summary(tr)}")
+                g = q.groupby(q.index.to_period("Q"))
+                px = df["close"].groupby(df.index.tz_localize(None).to_period("Q"))
+                for per, v in g:
+                    move = (px.get_group(per).iloc[-1] / px.get_group(per).iloc[0] - 1) * 100 if per in px.groups else float("nan")
+                    print(f"     {per}: {len(v):4d} trades  net {v.sum():+7.1f}R  ({v.mean():+.3f}R/trade)   index moved {move:+.1f}%")
+            sys.stdout.flush()
+            continue
         for k, stop in variants:
             tag = f"strong>={k:.0f}x avg, stop at {stop}"
             tr = run(df, k, stop, detail=True)
