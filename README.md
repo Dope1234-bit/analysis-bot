@@ -73,7 +73,14 @@ refuses to run on anything but the demo connection. Every 5 minutes it:
 - closes anything still open after 12 hours;
 - sends every open, TP1 and close to Telegram and ntfy. Trades are logged in `trades.json`.
 
-Defaults: risk $10 a trade, strong candle = 2x the average range, stop at the 50% level, and only the
+Money management (from The Candlestick Trading Bible, plus a daily stop):
+- each trade risks 1% of the demo balance (`TRADE_RISK_PCT`; or a fixed $ with `TRADE_RISK`);
+- at most 2 trades open at once, so never more than 2% at risk (`TRADE_MAX_OPEN`);
+- no new trades for the rest of the day (Harare time) after losing 3R, or 4 losses in a row
+  (`TRADE_DAY_STOP`, `TRADE_STREAK_STOP`); open trades keep their stops;
+- every close reports if a spike jumped the stop, today's R and the running total.
+
+Defaults: strong candle = 2x the average range, stop at the 50% level, and only the
 side that made money in the backtest (sell Boom, buy Crash) on Boom/Crash 1000 and 500. Change with the
 secrets `TRADE_RISK`, `TRADE_MARKETS` (e.g. `BOOM1000:SELL,CRASH1000:BUY`; leave the side off for both).
 
