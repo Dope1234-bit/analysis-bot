@@ -265,6 +265,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="look for setups but don't buy")
     ap.add_argument("--check", action="store_true", help="check the token and demo account")
+    ap.add_argument("--loop", type=int, default=0, help="keep running for this many minutes, once per M5 close")
     ap.add_argument("--test-buy", action="store_true", help="with --check: buy and sell a $1 demo contract")
     a = ap.parse_args()
     if a.dry_run and not (TOKEN and APP):
@@ -274,8 +275,26 @@ def main():
         raise SystemExit("Add the DERIV_TOKEN and DERIV_APP secrets first (see README, 'Demo auto-trading').")
     if a.check:
         asyncio.run(check(a.test_buy))
+    elif a.loop:
+        loop(a.loop, a.dry_run)
     else:
         asyncio.run(run(a.dry_run))
+
+
+def loop(minutes, dry):
+    """Run once now, then just after every M5 candle closes, until the time is up.
+    The workflow starts a fresh loop when this one ends, so trading never stops."""
+    end = time.time() + minutes * 60
+    while True:
+        try:
+            asyncio.run(run(dry))
+            print(time.strftime("%H:%M:%S UTC", time.gmtime()), "checked")
+        except Exception as e:                   # a bad round must not end the loop
+            print(time.strftime("%H:%M:%S UTC", time.gmtime()), "round failed:", e)
+        nxt = (int(time.time()) // 300 + 1) * 300 + 8     # 8 seconds after the next close
+        if nxt > end:
+            break
+        time.sleep(max(0, nxt - time.time()))
 
 
 if __name__ == "__main__":

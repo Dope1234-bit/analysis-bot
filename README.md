@@ -83,7 +83,8 @@ Setup (two secrets):
 2. In the Dashboard's API tokens section, create a token with the **trade** scope. It goes in `DERIV_TOKEN`.
 3. Make sure you have a demo Options account on Deriv.
 4. Actions → Demo trader → Run workflow → `check`, then `test-buy`.
-5. On cron-job.org, copy the scan job, change `scan.yml` to `trade.yml` in the URL and run it every 5 minutes.
+5. Nothing else: each run of the trader lasts about an hour, checking after every M5 close, and the
+   scan job (every 15 minutes) starts a new one whenever none is running.
 
 Backtest: `fib_test.py` (Actions → Fib break test). See the honest caveat there: on M5 candles we can't
 see whether a spike jumped past the stop, so the backtest gives a best case and a worst case.

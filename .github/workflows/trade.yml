@@ -1,7 +1,7 @@
 name: Demo trader
 on:
   schedule:
-    - cron: "1-59/5 * * * *"   # backup; cron-job.org triggers it on time
+    - cron: "7,37 * * * *"     # backup kick; the scan job also starts it every 15 minutes
   workflow_dispatch:
     inputs:
       mode:
@@ -15,7 +15,7 @@ concurrency: trade
 jobs:
   trade:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,7 +29,7 @@ jobs:
             check) python trader.py --check ;;
             test-buy) python trader.py --check --test-buy ;;
             dry) python trader.py --dry-run ;;
-            *) python trader.py ;;
+            *) python trader.py --loop 55 ;;
           esac
         env:
           MODE: ${{ inputs.mode }}
@@ -42,7 +42,7 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NOTIFY: ${{ secrets.NOTIFY }}
       - name: Remember trades
-        if: ${{ inputs.mode == 'trade' || inputs.mode == '' }}
+        if: ${{ always() && (inputs.mode == 'trade' || inputs.mode == '') }}
         run: |
           git config user.name "analysis-bot"
           git config user.email "analysis-bot@users.noreply.github.com"
