@@ -62,3 +62,28 @@ estimated costs (spread + 3% a year in overnight fees).
 ## Good to know
 - GitHub's scheduled runs can start a few minutes late, and the alert says which candle it's from. Check price before you enter.
 - If the repo gets no activity for 60 days, GitHub pauses the schedule. The bot's own commits count as activity, but if it stops, open Actions and enable the workflow again.
+
+## Demo auto-trading (Fib break on Boom/Crash, M5)
+
+`trader.py` trades Libz's Fib break setup on a **Deriv demo Options account** (multipliers). It
+refuses to run on anything but the demo connection. Every 5 minutes it:
+
+- opens a setup as two contracts, half the risk each: one takes profit at 161.8, one at 423.6;
+- moves the second one's stop to breakeven once the first takes profit;
+- closes anything still open after 12 hours;
+- sends every open, TP1 and close to Telegram and ntfy. Trades are logged in `trades.json`.
+
+Defaults: risk $10 a trade, strong candle = 2x the average range, stop at the 50% level, and only the
+side that made money in the backtest (sell Boom, buy Crash) on Boom/Crash 1000 and 500. Change with the
+secrets `TRADE_RISK`, `TRADE_MARKETS` (e.g. `BOOM1000:SELL,CRASH1000:BUY`; leave the side off for both).
+
+Setup (two secrets):
+1. Log in at https://developers.deriv.com, open the Dashboard and register an application of type PAT.
+   Its app id goes in the secret `DERIV_APP`.
+2. In the Dashboard's API tokens section, create a token with the **trade** scope. It goes in `DERIV_TOKEN`.
+3. Make sure you have a demo Options account on Deriv.
+4. Actions → Demo trader → Run workflow → `check`, then `test-buy`.
+5. On cron-job.org, copy the scan job, change `scan.yml` to `trade.yml` in the URL and run it every 5 minutes.
+
+Backtest: `fib_test.py` (Actions → Fib break test). See the honest caveat there: on M5 candles we can't
+see whether a spike jumped past the stop, so the backtest gives a best case and a worst case.

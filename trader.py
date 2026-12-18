@@ -247,12 +247,29 @@ async def check(test_buy):
             print("Test sell:", "OK, sold for $" + str(s["sell"]["sold_for"]) if "sell" in s else s.get("error"))
 
 
+def look_only():
+    """No Deriv login needed: just say what each market's last closed M5 candle shows."""
+    for pair in MARKETS.split(","):
+        symbol, _, allowed = pair.strip().partition(":")
+        df = get_candles(symbol, 300, 80)
+        sig = fibbreak.signal_on_last(df, K, STOP)
+        when = df.index[-1].strftime("%H:%M UTC")
+        if sig and (not allowed or sig["side"] == allowed.upper()):
+            print(f"{symbol}: SETUP {sig['side']} on the {when} candle: entry {sig['entry']:.2f}, "
+                  f"SL {sig['sl']:.2f}, TP1 {sig['tp1']:.2f}, TP2 {sig['tp2']:.2f}")
+        else:
+            print(f"{symbol}: no setup on the {when} candle" + (f" (a {sig['side']} was skipped: only {allowed} allowed)" if sig else ""))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="look for setups but don't buy")
     ap.add_argument("--check", action="store_true", help="check the token and demo account")
     ap.add_argument("--test-buy", action="store_true", help="with --check: buy and sell a $1 demo contract")
     a = ap.parse_args()
+    if a.dry_run and not (TOKEN and APP):
+        look_only()
+        return
     if not (TOKEN and APP):
         raise SystemExit("Add the DERIV_TOKEN and DERIV_APP secrets first (see README, 'Demo auto-trading').")
     if a.check:
