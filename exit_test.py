@@ -115,15 +115,17 @@ def sim_m5(df, s, mode, worst):
 # ---------- ticks ----------
 
 async def _ticks(sym, start, stop):
-    """All ticks between start and stop (epoch seconds), paging back from stop on one connection."""
-    times, prices, end = [], [], stop
-    ws = None
-    while end > start:
+    """All ticks between start and stop (epoch seconds). Deriv only honours old history when a request
+    gives BOTH start and end (end alone silently returns the latest ticks), so walk forward in windows."""
+    times, prices, ws = [], [], None
+    for s0 in range(start, stop, 1800):
+        s1 = min(stop, s0 + 1799)
         for attempt in range(8):
             try:
                 if ws is None:
                     ws = await websockets.connect(URL, open_timeout=20, max_size=2**24)
-                await ws.send(json.dumps({"ticks_history": sym, "style": "ticks", "count": 5000, "end": str(end)}))
+                await ws.send(json.dumps({"ticks_history": sym, "style": "ticks", "count": 5000,
+                                          "start": str(s0), "end": str(s1)}))
                 m = json.loads(await asyncio.wait_for(ws.recv(), 30))
                 if "error" in m:
                     raise RuntimeError(m["error"].get("message"))
@@ -140,18 +142,18 @@ async def _ticks(sym, start, stop):
         else:
             raise RuntimeError("tick download failed")
         t, p = m["history"]["times"], m["history"]["prices"]
-        if not t:
-            break
-        times.append(np.array(t, dtype=np.int64)); prices.append(np.array(p, dtype=float))
-        if t[0] >= end:
-            break
-        end = int(t[0]) - 1
-        await asyncio.sleep(0.15)
+        if t:
+            t = np.array(t, dtype=np.int64)
+            if t[0] < s0 - 5 or t[-1] > s1 + 5:            # never accept a page from the wrong window
+                raise RuntimeError(f"Deriv returned ticks outside {s0}-{s1}")
+            times.append(t); prices.append(np.array(p, dtype=float))
     if ws:
         await ws.close()
-    t = np.concatenate(times[::-1]); p = np.concatenate(prices[::-1])
-    keep = t >= start
-    return t[keep], p[keep]
+    T = np.concatenate(times); P = np.concatenate(prices)
+    T, idx = np.unique(T, return_index=True)
+    P = P[idx]
+    assert np.all(np.diff(T) > 0)
+    return T, P
 
 
 def sim_ticks(T, P, s, mode):
