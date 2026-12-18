@@ -17,6 +17,7 @@ import asyncio
 import html
 import itertools
 import json
+import re
 import os
 import time
 
@@ -173,6 +174,21 @@ async def poc(d, cid):
     return m["proposal_open_contract"]
 
 
+async def breakeven(d, t):
+    """Move the runner's stop as close to breakeven as Deriv allows. Returns (stop amount or False, error)."""
+    amount = round(max(0.1, 0.02 * t["stake"]), 2)
+    for _ in range(2):
+        u = await d.call({"contract_update": 1, "contract_id": t["c2"], "limit_order": {"stop_loss": amount}})
+        if "error" not in u:
+            return amount, None
+        err = str(u["error"].get("message", u["error"]))
+        m = re.search(r"higher than ([0-9.]+?)\.?$", err.strip()) or re.search(r"higher than ([0-9]+(?:\.[0-9]+)?)", err)
+        if not m:
+            return False, err
+        amount = round(float(m.group(1)), 2)             # Deriv's own minimum stop
+    return False, err
+
+
 async def manage(d, st, dry):
     now = time.time()
     for t in list(st["open"]):
@@ -185,12 +201,13 @@ async def manage(d, st, dry):
 async def manage_one(d, st, t, now, dry):
         c1, c2 = await poc(d, t["c1"]), await poc(d, t["c2"])
         sold1, sold2 = bool(c1.get("is_sold")), bool(c2.get("is_sold"))
-        if sold1 and float(c1.get("profit", 0)) > 0 and not sold2 and not t.get("be"):
-            u = await d.call({"contract_update": 1, "contract_id": t["c2"],
-                              "limit_order": {"stop_loss": round(max(0.1, 0.02 * t["stake"]), 2)}})
-            t["be"] = "error" not in u
+        if sold1 and float(c1.get("profit", 0)) > 0 and not sold2 and not t.get("be_tried"):
+            t["be_tried"] = True                         # one attempt and one message, not every 5 minutes
+            ok, err = await breakeven(d, t)
+            t["be"] = ok
             bot.say(f"✅ TP1 hit on {t['side']} {t['symbol']} ({money(float(c1['profit']))}). "
-                    f"Runner's stop moved to breakeven{'' if t['be'] else ' FAILED: ' + str(u['error'].get('message'))}.",
+                    + (f"Runner's stop moved to breakeven (max loss now ${ok:.2f})." if ok
+                       else f"Couldn't move the runner's stop: {err}. It keeps its original stop."),
                     f"Demo TP1: {t['symbol']}", dry)
         if now - t["opened"] > MAX_AGE:
             for cid, sold in ((t["c1"], sold1), (t["c2"], sold2)):
