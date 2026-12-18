@@ -14,6 +14,7 @@ the PAT app you registered at developers.deriv.com). Never printed.
 """
 import argparse
 import asyncio
+import html
 import itertools
 import json
 import os
@@ -106,6 +107,37 @@ def money(x):
 
 
 # ---------- trading ----------
+
+def draw(df, sig, symbol, path):
+    """The setup chart: last 60 candles, the strong candle marked, the fib levels and the entry."""
+    import os
+    import matplotlib
+    matplotlib.use("Agg")
+    import mplfinance as mpf
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    d = df.tail(60)[["open", "high", "low", "close"]].rename(columns=str.capitalize)
+    lv = [("0", sig["fib0"], "#888888"), ("50 (SL)" if STOP == "50" else "50", (sig["fib0"] + sig["fib100"]) / 2, "#d62728" if STOP == "50" else "#888888"),
+          ("100", sig["fib100"], "#888888"), ("161.8 (TP1)", sig["tp1"], "#2ca02c"), ("423.6 (TP2)", sig["tp2"], "#2ca02c"),
+          ("Entry", sig["entry"], "#1f77b4")]
+    if STOP == "0":
+        lv[0] = ("0 (SL)", sig["fib0"], "#d62728")
+    style = mpf.make_mpf_style(base_mpf_style="charles", y_on_right=False)
+    fig, axes = mpf.plot(d, type="candle", style=style, returnfig=True, figsize=(11, 6),
+                         hlines=dict(hlines=[v for _, v, _ in lv], colors=[c for _, _, c in lv],
+                                     linestyle="--", linewidths=1.1),
+                         title=f"{symbol}  Fib break  {sig['side']}  (M5)", ylabel="")
+    ax = axes[0]
+    x = len(d) + 0.5
+    ax.set_xlim(-1, len(d) + 14)                         # room on the right for the level names
+    for name, v, c in lv:
+        ax.text(x, v, f"{name}  {v:.2f}", color=c, fontsize=9, va="center", ha="left")
+    ts = [int(t.timestamp()) for t in d.index]
+    if sig["strong_epoch"] in ts:
+        i = ts.index(sig["strong_epoch"])
+        ax.axvspan(i - 0.5, i + 0.5, color="#ffcc00", alpha=0.25)
+    fig.savefig(path, dpi=110, bbox_inches="tight")
+    return path
+
 
 def size(sig, mult_range):
     """Pick the multiplier and stake so that hitting the stop loses RISK/2 per contract."""
@@ -208,6 +240,7 @@ async def scan(d, cur, st, dry):
                 f"Risk ${RISK:.2f} total: 2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
         if dry:
             print("DRY RUN, would open:\n" + text)
+            print("chart:", draw(df, sig, symbol, f"charts/demo_{symbol}_{sig['signal_epoch']}.png"))
             continue
         b1 = None
         try:
@@ -222,7 +255,12 @@ async def scan(d, cur, st, dry):
                            "c1": b1["contract_id"], "c2": b2["contract_id"], "stake": sz["stake"],
                            "multiplier": sz["multiplier"], **{k: sig[k] for k in ("entry", "sl", "tp1", "tp2")}})
         busy.add(symbol)
-        bot.say(text, f"Demo {sig['side']} {symbol}", dry)
+        try:
+            img = draw(df, sig, symbol, f"charts/demo_{symbol}_{sig['signal_epoch']}.png")
+            bot.notify(html.escape(text, quote=False), img, f"Demo {sig['side']} {symbol}")
+        except Exception as e:                           # no chart? still send the text
+            print("Chart failed:", e)
+            bot.say(text, f"Demo {sig['side']} {symbol}", dry)
 
 
 async def run(dry):
