@@ -41,6 +41,7 @@ STREAK_STOP = int(os.getenv("TRADE_STREAK_STOP") or 4)  # or after this many los
 HARARE = 2 * 3600
 K = float(os.getenv("TRADE_STRONG") or 2)               # strong candle = K x average range
 STOP = os.getenv("TRADE_STOP") or "50"                  # "50" = 50% level, "0" = far end of strong candle
+MIN_RR1 = float(os.getenv("TRADE_MIN_RR1") or 1)        # book: TP1 must pay at least what we risk
 # Market:side pairs. Default = the side that made money in the backtest on every market.
 MARKETS = os.getenv("TRADE_MARKETS") or "BOOM1000:SELL,CRASH1000:BUY,BOOM500:SELL,CRASH500:BUY"
 MAX_AGE = 12 * 3600
@@ -292,7 +293,7 @@ async def scan(d, cur, st, dry, balance):
         if not symbol or symbol in busy:
             continue
         df = await asyncio.to_thread(get_candles, symbol, 300, 80)   # get_candles runs its own event loop
-        sig = fibbreak.signal_on_last(df, K, STOP)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
         if not sig or (allowed and sig["side"] != allowed.upper()):
             continue
         sid = f"{symbol}|{sig['signal_epoch']}"
@@ -308,7 +309,7 @@ async def scan(d, cur, st, dry, balance):
             print(f"{symbol}: setup skipped, stop too wide for any multiplier")
             continue
         text = (f"🤖 DEMO {sig['side']} {symbol} (Fib break, M5)\n"
-                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f}  TP2 {sig['tp2']:.2f}\n"
+                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f} (1:{sig['rr1']:.1f})  TP2 {sig['tp2']:.2f}\n"
                 f"Risk ${risk:.2f} ({risk / balance * 100:.1f}% of ${balance:,.0f}): "
                 f"2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
         if dry:
@@ -364,7 +365,7 @@ def look_only():
     for pair in MARKETS.split(","):
         symbol, _, allowed = pair.strip().partition(":")
         df = get_candles(symbol, 300, 80)
-        sig = fibbreak.signal_on_last(df, K, STOP)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
         when = df.index[-1].strftime("%H:%M UTC")
         if sig and (not allowed or sig["side"] == allowed.upper()):
             print(f"{symbol}: SETUP {sig['side']} on the {when} candle: entry {sig['entry']:.2f}, "
