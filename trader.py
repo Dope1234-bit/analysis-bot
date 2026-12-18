@@ -1,0 +1,265 @@
+"""Auto-trader for Libz's Fib break setup on a Deriv DEMO Options account (multipliers).
+
+Every run (every 5 minutes):
+  1. Looks after open trades: when the TP1 half closes in profit, moves the runner's stop to
+     about breakeven; closes anything older than 12 hours; reports trades that finished.
+  2. Checks each market's last closed M5 candle for a new setup and opens it:
+     two contracts, half the risk each. Contract 1 takes profit at 161.8, contract 2 at 423.6.
+
+It only ever connects to the DEMO account: the account is picked by account_type == "demo",
+and the WebSocket must be the /ws/demo gateway, or nothing is bought.
+
+Secrets: DERIV_TOKEN (a Personal Access Token with the trade scope) and DERIV_APP (the app id of
+the PAT app you registered at developers.deriv.com). Never printed.
+"""
+import argparse
+import asyncio
+import itertools
+import json
+import os
+import time
+
+import requests
+import websockets
+
+import bot
+import fibbreak
+from data import get_candles
+
+API = "https://api.derivws.com"
+STATE = "trades.json"
+TOKEN = os.getenv("DERIV_TOKEN", "").strip()
+APP = os.getenv("DERIV_APP", "").strip()
+RISK = float(os.getenv("TRADE_RISK") or 10)            # $ lost if the stop is hit (whole trade)
+K = float(os.getenv("TRADE_STRONG") or 2)               # strong candle = K x average range
+STOP = os.getenv("TRADE_STOP") or "50"                  # "50" = 50% level, "0" = far end of strong candle
+# Market:side pairs. Default = the side that made money in the backtest on every market.
+MARKETS = os.getenv("TRADE_MARKETS") or "BOOM1000:SELL,CRASH1000:BUY,BOOM500:SELL,CRASH500:BUY"
+MAX_AGE = 12 * 3600
+_ids = itertools.count(1)
+
+
+# ---------- Deriv connection ----------
+
+def headers():
+    return {"Authorization": f"Bearer {TOKEN}", "Deriv-App-ID": APP}
+
+
+def demo_account():
+    r = requests.get(f"{API}/trading/v1/options/accounts", headers=headers(), timeout=20)
+    if r.status_code != 200:
+        raise RuntimeError(f"Deriv said {r.status_code} listing accounts: {r.text[:300]}")
+    demos = [a for a in r.json().get("data", []) if a.get("account_type") == "demo" and a.get("status") != "inactive"]
+    if not demos:
+        raise RuntimeError("No demo Options account on this token. Create one on Deriv (Options demo) first.")
+    return demos[0]
+
+
+def ws_url(account_id):
+    r = requests.post(f"{API}/trading/v1/options/accounts/{account_id}/otp", headers=headers(), timeout=20)
+    if r.status_code != 200:
+        raise RuntimeError(f"Deriv said {r.status_code} on login: {r.text[:300]}")
+    url = r.json()["data"]["url"]
+    if "/ws/demo" not in url:
+        raise RuntimeError("Refusing to trade: Deriv gave a non-demo connection.")
+    return url
+
+
+class Deriv:
+    def __init__(self, url):
+        self.url = url
+
+    async def __aenter__(self):
+        self.ws = await websockets.connect(self.url, open_timeout=20, max_size=2**24)
+        return self
+
+    async def __aexit__(self, *a):
+        await self.ws.close()
+
+    async def call(self, msg: dict) -> dict:
+        rid = next(_ids)
+        await self.ws.send(json.dumps({**msg, "req_id": rid}))
+        while True:
+            m = json.loads(await asyncio.wait_for(self.ws.recv(), 30))
+            if m.get("req_id") == rid:
+                return m
+
+
+# ---------- state ----------
+
+def load():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {"open": [], "closed": [], "seen": []}
+
+
+def save(st):
+    st["seen"] = st["seen"][-300:]
+    with open(STATE, "w") as f:
+        json.dump(st, f, indent=1)
+
+
+def money(x):
+    return f"{'+' if x >= 0 else '-'}${abs(x):.2f}"
+
+
+# ---------- trading ----------
+
+def size(sig, mult_range):
+    """Pick the multiplier and stake so that hitting the stop loses RISK/2 per contract."""
+    e, dist = sig["entry"], abs(sig["entry"] - sig["sl"])
+    if dist <= 0:
+        return None
+    ok = [m for m in mult_range if m * dist / e <= 0.5]      # stop loss must stay well under the stake
+    if not ok:
+        return None
+    m = max(ok)
+    half = RISK / 2
+    stake = round(half * e / (m * dist), 2)
+    tp1 = stake * m * abs(sig["tp1"] - e) / e
+    tp2 = stake * m * abs(sig["tp2"] - e) / e
+    return {"multiplier": m, "stake": max(stake, 1.0), "sl": round(half, 2),
+            "tp1": round(tp1, 2), "tp2": round(tp2, 2)}
+
+
+async def buy(d, cur, symbol, side, stake, mult, sl, tp):
+    m = await d.call({"buy": 1, "price": stake, "parameters": {
+        "amount": stake, "basis": "stake", "contract_type": "MULTDOWN" if side == "SELL" else "MULTUP",
+        "currency": cur, "underlying_symbol": symbol, "multiplier": mult,
+        "limit_order": {"stop_loss": sl, "take_profit": tp}}})
+    if "error" in m:
+        raise RuntimeError(m["error"].get("message", m["error"]))
+    return m["buy"]
+
+
+async def poc(d, cid):
+    m = await d.call({"proposal_open_contract": 1, "contract_id": cid})
+    if "error" in m:
+        raise RuntimeError(m["error"].get("message", m["error"]))
+    return m["proposal_open_contract"]
+
+
+async def manage(d, st, dry):
+    now = time.time()
+    for t in list(st["open"]):
+        try:
+            await manage_one(d, st, t, now, dry)
+        except Exception as e:                           # one bad trade must not stop the rest
+            print(f"Could not check {t['symbol']} trade: {e}")
+
+
+async def manage_one(d, st, t, now, dry):
+        c1, c2 = await poc(d, t["c1"]), await poc(d, t["c2"])
+        sold1, sold2 = bool(c1.get("is_sold")), bool(c2.get("is_sold"))
+        if sold1 and float(c1.get("profit", 0)) > 0 and not sold2 and not t.get("be"):
+            u = await d.call({"contract_update": 1, "contract_id": t["c2"],
+                              "limit_order": {"stop_loss": round(max(0.1, 0.02 * t["stake"]), 2)}})
+            t["be"] = "error" not in u
+            bot.say(f"✅ TP1 hit on {t['side']} {t['symbol']} ({money(float(c1['profit']))}). "
+                    f"Runner's stop moved to breakeven{'' if t['be'] else ' FAILED: ' + str(u['error'].get('message'))}.",
+                    f"Demo TP1: {t['symbol']}", dry)
+        if now - t["opened"] > MAX_AGE:
+            for cid, sold in ((t["c1"], sold1), (t["c2"], sold2)):
+                if not sold:
+                    await d.call({"sell": cid, "price": 0})
+            c1, c2 = await poc(d, t["c1"]), await poc(d, t["c2"])
+            sold1, sold2 = True, True
+        if sold1 and sold2:
+            p = float(c1.get("profit", 0)) + float(c2.get("profit", 0))
+            t.update(closed=int(now), profit=round(p, 2), r=round(p / RISK, 2),
+                     p1=float(c1.get("profit", 0)), p2=float(c2.get("profit", 0)))
+            st["open"].remove(t)
+            st["closed"].append(t)
+            n = len(st["closed"])
+            tot = sum(x["profit"] for x in st["closed"])
+            wins = sum(x["profit"] > 0 for x in st["closed"])
+            bot.say(f"{'🟢' if p > 0 else '🔴'} Demo trade closed: {t['side']} {t['symbol']} {money(p)} ({p / RISK:+.2f}R)\n"
+                    f"Half 1: {money(t['p1'])}, half 2: {money(t['p2'])}\n\n"
+                    f"Demo so far: {n} trades, {wins} winners, total {money(tot)}",
+                    f"Demo closed: {t['symbol']} {money(p)}", dry)
+
+
+async def scan(d, cur, st, dry):
+    busy = {t["symbol"] for t in st["open"]}
+    for pair in MARKETS.split(","):
+        symbol, _, allowed = pair.strip().partition(":")
+        if not symbol or symbol in busy:
+            continue
+        df = get_candles(symbol, 300, 80)
+        sig = fibbreak.signal_on_last(df, K, STOP)
+        if not sig or (allowed and sig["side"] != allowed.upper()):
+            continue
+        sid = f"{symbol}|{sig['signal_epoch']}"
+        if sid in st["seen"] or time.time() - sig["signal_epoch"] > 600 + 300:   # late runs skip it
+            continue
+        if not dry:
+            st["seen"].append(sid)
+        cf = await d.call({"contracts_for": symbol})
+        mults = sorted({m for c in cf.get("contracts_for", {}).get("available", [])
+                        if c.get("contract_category") == "multiplier" for m in c.get("multiplier_range", [])})
+        sz = size(sig, mults)
+        if not sz:
+            print(f"{symbol}: setup skipped, stop too wide for any multiplier")
+            continue
+        text = (f"🤖 DEMO {sig['side']} {symbol} (Fib break, M5)\n"
+                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f}  TP2 {sig['tp2']:.2f}\n"
+                f"Risk ${RISK:.2f} total: 2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
+        if dry:
+            print("DRY RUN, would open:\n" + text)
+            continue
+        b1 = None
+        try:
+            b1 = await buy(d, cur, symbol, sig["side"], sz["stake"], sz["multiplier"], sz["sl"], sz["tp1"])
+            b2 = await buy(d, cur, symbol, sig["side"], sz["stake"], sz["multiplier"], sz["sl"], sz["tp2"])
+        except Exception as e:
+            if b1:                                       # never leave half a trade open
+                await d.call({"sell": b1["contract_id"], "price": 0})
+            bot.say(f"⚠️ Demo trade on {symbol} failed: {e}", f"Demo trade failed: {symbol}", dry)
+            continue
+        st["open"].append({"id": sid, "symbol": symbol, "side": sig["side"], "opened": int(time.time()),
+                           "c1": b1["contract_id"], "c2": b2["contract_id"], "stake": sz["stake"],
+                           "multiplier": sz["multiplier"], **{k: sig[k] for k in ("entry", "sl", "tp1", "tp2")}})
+        busy.add(symbol)
+        bot.say(text, f"Demo {sig['side']} {symbol}", dry)
+
+
+async def run(dry):
+    acc = demo_account()
+    st = load()
+    async with Deriv(ws_url(acc["account_id"])) as d:
+        await manage(d, st, dry)
+        await scan(d, acc.get("currency") or "USD", st, dry)
+    save(st)
+
+
+async def check(test_buy):
+    acc = demo_account()
+    print(f"Demo account found: balance {acc.get('balance')} {acc.get('currency')}")
+    async with Deriv(ws_url(acc["account_id"])) as d:
+        print("Logged in to the demo trading connection.")
+        if test_buy:
+            b = await buy(d, acc.get("currency") or "USD", "BOOM1000", "SELL", 1.0, 100, 0.5, 0.5)
+            print(f"Test buy OK: contract {b['contract_id']} for ${b['buy_price']}")
+            await asyncio.sleep(3)
+            s = await d.call({"sell": b["contract_id"], "price": 0})
+            print("Test sell:", "OK, sold for $" + str(s["sell"]["sold_for"]) if "sell" in s else s.get("error"))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="look for setups but don't buy")
+    ap.add_argument("--check", action="store_true", help="check the token and demo account")
+    ap.add_argument("--test-buy", action="store_true", help="with --check: buy and sell a $1 demo contract")
+    a = ap.parse_args()
+    if not (TOKEN and APP):
+        raise SystemExit("Add the DERIV_TOKEN and DERIV_APP secrets first (see README, 'Demo auto-trading').")
+    if a.check:
+        asyncio.run(check(a.test_buy))
+    else:
+        asyncio.run(run(a.dry_run))
+
+
+if __name__ == "__main__":
+    main()

@@ -70,7 +70,7 @@ def candles(symbol, count, gran=300):
     return df[["epoch", "open", "high", "low", "close"]].iloc[:-1]
 
 
-def run(df, k=2.0, stop="0", detail=False):
+def run(df, k=2.0, stop="0", detail=False, gap=False):
     o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
     n = len(c)
     rng = h - l
@@ -119,7 +119,8 @@ def run(df, k=2.0, stop="0", detail=False):
             hk, lk = h[k_], l[k_]
             if stage == 0:
                 if (hk >= sl) if sell else (lk <= sl):
-                    res = -1.0
+                    res = -((hk - e) / risk if sell else (e - lk) / risk) if gap else -1.0
+                    res = min(res, -1.0)
                     break
                 if (lk <= t1) if sell else (hk >= t1):
                     stage = 1
@@ -129,7 +130,8 @@ def run(df, k=2.0, stop="0", detail=False):
                     continue
             else:
                 if (hk >= e) if sell else (lk <= e):
-                    res = 0.5 * r1
+                    worst = ((e - hk) if sell else (lk - e)) / risk if gap else 0.0
+                    res = 0.5 * r1 + 0.5 * min(worst, 0.0)
                     break
                 if (lk <= t2) if sell else (hk >= t2):
                     res = 0.5 * r1 + 0.5 * r2
@@ -178,6 +180,8 @@ def main():
                 tr = [t for t in run(df, k, stop, detail=True) if t[1] == drift]
                 q = pd.Series([t[3] for t in tr], index=pd.to_datetime([t[0] for t in tr], unit="s"))
                 print(f"\n  [{drift} only, strong>={k:.0f}x, stop at {stop}] {summary(tr)}")
+                trg = [t for t in run(df, k, stop, detail=True, gap=True) if t[1] == drift]
+                print(f"   if spikes jump the stop (filled at the candle's worst price): {summary(trg)}")
                 g = q.groupby(q.index.to_period("Q"))
                 px = df["close"].groupby(df.index.tz_localize(None).to_period("Q"))
                 for per, v in g:
