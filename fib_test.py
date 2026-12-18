@@ -70,7 +70,7 @@ def candles(symbol, count, gran=300):
     return df[["epoch", "open", "high", "low", "close"]].iloc[:-1]
 
 
-def run(df, k=2.0, stop="0", detail=False, gap=False):
+def run(df, k=2.0, stop="0", detail=False, gap=False, allow=None):
     o, h, l, c = (df[x].to_numpy(float) for x in ("open", "high", "low", "close"))
     n = len(c)
     rng = h - l
@@ -113,6 +113,8 @@ def run(df, k=2.0, stop="0", detail=False, gap=False):
                 continue
             r1, r2 = (t1 - e) / risk, (t2 - e) / risk
         sell = side == "SELL"
+        if allow is not None and not allow(i, j, side, r1):
+            continue
         stage, res, end = 0, None, min(n, j + 1 + HOLD)
         k_ = j
         for k_ in range(j + 1, end):

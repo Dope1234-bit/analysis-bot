@@ -32,9 +32,16 @@ API = "https://api.derivws.com"
 STATE = "trades.json"
 TOKEN = os.getenv("DERIV_TOKEN", "").strip()
 APP = os.getenv("DERIV_APP", "").strip()
-RISK = float(os.getenv("TRADE_RISK") or 10)            # $ lost if the stop is hit (whole trade)
+# Money management (Candlestick Trading Bible: beginners risk at most 1% a trade, 2% at most in total)
+RISK_PCT = float(os.getenv("TRADE_RISK_PCT") or 1)      # % of the demo balance lost if the stop is hit
+RISK_FIXED = float(os.getenv("TRADE_RISK") or 0)        # or a fixed $ amount instead, if set
+MAX_OPEN = int(os.getenv("TRADE_MAX_OPEN") or 2)        # trades open at once (2 x 1% = 2% at risk)
+DAY_STOP_R = float(os.getenv("TRADE_DAY_STOP") or 3)    # stop for the day after losing this many R
+STREAK_STOP = int(os.getenv("TRADE_STREAK_STOP") or 4)  # or after this many losses in a row today
+HARARE = 2 * 3600
 K = float(os.getenv("TRADE_STRONG") or 2)               # strong candle = K x average range
 STOP = os.getenv("TRADE_STOP") or "50"                  # "50" = 50% level, "0" = far end of strong candle
+MIN_RR1 = float(os.getenv("TRADE_MIN_RR1") or 1)        # book: TP1 must pay at least what we risk
 # Market:side pairs. Default = the side that made money in the backtest on every market.
 MARKETS = os.getenv("TRADE_MARKETS") or "BOOM1000:SELL,CRASH1000:BUY,BOOM500:SELL,CRASH500:BUY"
 MAX_AGE = 12 * 3600
@@ -140,8 +147,8 @@ def draw(df, sig, symbol, path):
     return path
 
 
-def size(sig, mult_range):
-    """Pick the multiplier and stake so that hitting the stop loses RISK/2 per contract."""
+def size(sig, mult_range, risk):
+    """Pick the multiplier and stake so that hitting the stop loses risk/2 per contract."""
     e, dist = sig["entry"], abs(sig["entry"] - sig["sl"])
     if dist <= 0:
         return None
@@ -149,7 +156,7 @@ def size(sig, mult_range):
     if not ok:
         return None
     m = max(ok)
-    half = RISK / 2
+    half = risk / 2
     stake = round(half * e / (m * dist), 2)
     tp1 = stake * m * abs(sig["tp1"] - e) / e
     tp2 = stake * m * abs(sig["tp2"] - e) / e
@@ -217,27 +224,76 @@ async def manage_one(d, st, t, now, dry):
             sold1, sold2 = True, True
         if sold1 and sold2:
             p = float(c1.get("profit", 0)) + float(c2.get("profit", 0))
-            t.update(closed=int(now), profit=round(p, 2), r=round(p / RISK, 2),
+            risk = t.get("risk", 10)
+            t.update(closed=int(now), profit=round(p, 2), r=round(p / risk, 2),
                      p1=float(c1.get("profit", 0)), p2=float(c2.get("profit", 0)))
             st["open"].remove(t)
             st["closed"].append(t)
             n = len(st["closed"])
             tot = sum(x["profit"] for x in st["closed"])
+            totr = sum(x.get("r", 0) for x in st["closed"])
             wins = sum(x["profit"] > 0 for x in st["closed"])
-            bot.say(f"{'🟢' if p > 0 else '🔴'} Demo trade closed: {t['side']} {t['symbol']} {money(p)} ({p / RISK:+.2f}R)\n"
-                    f"Half 1: {money(t['p1'])}, half 2: {money(t['p2'])}\n\n"
-                    f"Demo so far: {n} trades, {wins} winners, total {money(tot)}",
+            today = [x for x in st["closed"] if day(x["closed"]) == day(now)]
+            slip = slippage(t)
+            bot.say(f"{'🟢' if p > 0 else '🔴'} Demo trade closed: {t['side']} {t['symbol']} {money(p)} ({p / risk:+.2f}R)\n"
+                    f"Half 1: {money(t['p1'])}, half 2: {money(t['p2'])}\n"
+                    + (f"⚡ {slip}\n" if slip else "") +
+                    f"\nToday: {len(today)} trades, {sum(x.get('r', 0) for x in today):+.2f}R\n"
+                    f"Demo so far: {n} trades, {wins} winners, {totr:+.2f}R ({money(tot)})",
                     f"Demo closed: {t['symbol']} {money(p)}", dry)
 
 
-async def scan(d, cur, st, dry):
+def day(ts):
+    """The trading day in Harare time, so the daily stop resets at midnight there."""
+    return time.strftime("%Y-%m-%d", time.gmtime(ts + HARARE))
+
+
+def slippage(t):
+    """Say so when a spike jumped a stop: the loss was bigger than the stop allowed."""
+    planned = t.get("risk", 10) / 2
+    notes = []
+    for name, p, cap in (("half 1", t["p1"], planned), ("half 2", t["p2"], t["be"] if t.get("be") else planned)):
+        if p < 0 and -p > cap * 1.1:
+            notes.append(f"{name} stop slipped: planned -${cap:.2f}, got {money(p)}")
+    return "; ".join(notes)
+
+
+def blocked(st, now, dry):
+    """Discipline rules. Returns why no new trade may open, or None."""
+    if len(st["open"]) >= MAX_OPEN:
+        return f"{MAX_OPEN} trades already open"
+    today = sorted((x for x in st["closed"] if day(x["closed"]) == day(now)), key=lambda x: x["closed"])
+    day_r = sum(x.get("r", 0) for x in today)
+    streak = 0
+    for x in reversed(today):
+        if x["profit"] >= 0:
+            break
+        streak += 1
+    why = None
+    if day_r <= -DAY_STOP_R:
+        why = f"daily stop: down {day_r:.2f}R today"
+    elif streak >= STREAK_STOP:
+        why = f"daily stop: {streak} losses in a row"
+    if why and st.get("paused") != day(now):
+        st["paused"] = day(now)
+        bot.say(f"🛑 Demo bot stopped for today ({why}). Open trades keep their stops; new trades start "
+                f"again after midnight. Discipline over revenge trading.", "Demo bot: daily stop", dry)
+    return why
+
+
+async def scan(d, cur, st, dry, balance):
     busy = {t["symbol"] for t in st["open"]}
+    risk = round(RISK_FIXED or balance * RISK_PCT / 100, 2)
     for pair in MARKETS.split(","):
+        why = blocked(st, time.time(), dry)
+        if why:
+            print("No new trades:", why)
+            return
         symbol, _, allowed = pair.strip().partition(":")
         if not symbol or symbol in busy:
             continue
         df = await asyncio.to_thread(get_candles, symbol, 300, 80)   # get_candles runs its own event loop
-        sig = fibbreak.signal_on_last(df, K, STOP)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
         if not sig or (allowed and sig["side"] != allowed.upper()):
             continue
         sid = f"{symbol}|{sig['signal_epoch']}"
@@ -248,13 +304,14 @@ async def scan(d, cur, st, dry):
         cf = await d.call({"contracts_for": symbol})
         mults = sorted({m for c in cf.get("contracts_for", {}).get("available", [])
                         if c.get("contract_category") == "multiplier" for m in c.get("multiplier_range", [])})
-        sz = size(sig, mults)
+        sz = size(sig, mults, risk)
         if not sz:
             print(f"{symbol}: setup skipped, stop too wide for any multiplier")
             continue
         text = (f"🤖 DEMO {sig['side']} {symbol} (Fib break, M5)\n"
-                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f}  TP2 {sig['tp2']:.2f}\n"
-                f"Risk ${RISK:.2f} total: 2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
+                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f} (1:{sig['rr1']:.1f})  TP2 {sig['tp2']:.2f}\n"
+                f"Risk ${risk:.2f} ({risk / balance * 100:.1f}% of ${balance:,.0f}): "
+                f"2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
         if dry:
             print("DRY RUN, would open:\n" + text)
             print("chart:", draw(df, sig, symbol, f"charts/demo_{symbol}_{sig['signal_epoch']}.png"))
@@ -270,7 +327,8 @@ async def scan(d, cur, st, dry):
             continue
         st["open"].append({"id": sid, "symbol": symbol, "side": sig["side"], "opened": int(time.time()),
                            "c1": b1["contract_id"], "c2": b2["contract_id"], "stake": sz["stake"],
-                           "multiplier": sz["multiplier"], **{k: sig[k] for k in ("entry", "sl", "tp1", "tp2")}})
+                           "multiplier": sz["multiplier"], "risk": risk,
+                           **{k: sig[k] for k in ("entry", "sl", "tp1", "tp2")}})
         busy.add(symbol)
         try:
             img = draw(df, sig, symbol, f"charts/demo_{symbol}_{sig['signal_epoch']}.png")
@@ -285,7 +343,7 @@ async def run(dry):
     st = load()
     async with Deriv(ws_url(acc["account_id"])) as d:
         await manage(d, st, dry)
-        await scan(d, acc.get("currency") or "USD", st, dry)
+        await scan(d, acc.get("currency") or "USD", st, dry, float(acc.get("balance") or 10000))
     save(st)
 
 
@@ -307,7 +365,7 @@ def look_only():
     for pair in MARKETS.split(","):
         symbol, _, allowed = pair.strip().partition(":")
         df = get_candles(symbol, 300, 80)
-        sig = fibbreak.signal_on_last(df, K, STOP)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
         when = df.index[-1].strftime("%H:%M UTC")
         if sig and (not allowed or sig["side"] == allowed.upper()):
             print(f"{symbol}: SETUP {sig['side']} on the {when} candle: entry {sig['entry']:.2f}, "
