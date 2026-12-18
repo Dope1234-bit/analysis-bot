@@ -5,12 +5,20 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency: scan
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Keep the demo trader running
+        run: |
+          busy=$(gh run list -R "$GITHUB_REPOSITORY" -w trade.yml --json status -q '[.[] | select(.status != "completed")] | length')
+          [ "$busy" = "0" ] && gh workflow run trade.yml -R "$GITHUB_REPOSITORY" --ref main -f mode=trade || echo "trader already running"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        continue-on-error: true
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
