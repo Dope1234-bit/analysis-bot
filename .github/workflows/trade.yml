@@ -1,0 +1,52 @@
+name: Demo trader
+on:
+  schedule:
+    - cron: "1-59/5 * * * *"   # backup; cron-job.org triggers it on time
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "trade = normal run, check = test login, test-buy = buy and sell a $1 demo contract, dry = look but don't buy"
+        type: choice
+        options: [trade, check, test-buy, dry]
+        default: trade
+permissions:
+  contents: write
+concurrency: trade
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Run
+        run: |
+          case "${MODE:-trade}" in
+            check) python trader.py --check ;;
+            test-buy) python trader.py --check --test-buy ;;
+            dry) python trader.py --dry-run ;;
+            *) python trader.py ;;
+          esac
+        env:
+          MODE: ${{ inputs.mode }}
+          DERIV_TOKEN: ${{ secrets.DERIV_TOKEN }}
+          DERIV_APP: ${{ secrets.DERIV_APP }}
+          TRADE_RISK: ${{ secrets.TRADE_RISK }}
+          TRADE_MARKETS: ${{ secrets.TRADE_MARKETS }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NOTIFY: ${{ secrets.NOTIFY }}
+      - name: Remember trades
+        if: ${{ inputs.mode == 'trade' || inputs.mode == '' }}
+        run: |
+          git config user.name "analysis-bot"
+          git config user.email "analysis-bot@users.noreply.github.com"
+          git add $(ls trades.json 2>/dev/null)
+          git diff --cached --quiet && exit 0
+          git commit -m "update demo trades"
+          git pull --rebase -q && git push
