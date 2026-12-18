@@ -187,7 +187,7 @@ async def scan(d, cur, st, dry):
         symbol, _, allowed = pair.strip().partition(":")
         if not symbol or symbol in busy:
             continue
-        df = get_candles(symbol, 300, 80)
+        df = await asyncio.to_thread(get_candles, symbol, 300, 80)   # get_candles runs its own event loop
         sig = fibbreak.signal_on_last(df, K, STOP)
         if not sig or (allowed and sig["side"] != allowed.upper()):
             continue
