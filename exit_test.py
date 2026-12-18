@@ -296,6 +296,7 @@ def main():
     except Exception:
         live = []
     res = {sym: one(sym, a.days, live) for sym in a.symbols.split(",")}
+    print("ROWS_JSON " + json.dumps({sym: {k: v for k, v in r.items() if not k.startswith("m5 1y")} for sym, r in res.items()}))
     keys = list(next(iter(res.values())).keys())
     for fam in ("BOOM", "CRASH", "ALL"):
         print(f"\n=== {fam} pooled")
