@@ -1,0 +1,23 @@
+name: Improve test (5 upgrades, 60 days of ticks)
+on:
+  push:
+    branches: [exit-test]
+    paths: [improve_test.py, .github/workflows/improve-test.yml]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        symbol: [BOOM1000, BOOM500, CRASH1000, CRASH500]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: exit-test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python improve_test.py --symbol ${{ matrix.symbol }} --days 60
