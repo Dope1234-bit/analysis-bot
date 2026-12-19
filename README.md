@@ -93,5 +93,15 @@ Setup (two secrets):
 5. Nothing else: each run of the trader lasts about an hour, checking after every M5 close, and the
    scan job (every 15 minutes) starts a new one whenever none is running.
 
+### v2 (from 19 Dec 2026, frozen for 150 trades)
+
+The 60-day tick tests (`exit_test.py`, `improve_test.py` on branch `exit-test`) showed the original
+Fib break losing about 0.15-0.2R a trade on real fills. v2 is the one lead worth a forward test:
+**Boom 1000 sells only, the strong candle must touch the M5 21 MA, and the whole position closes at TP1**
+(no runner). On the unseen last 20 days it was flat (+0.02R a trade, range -0.24 to +0.27), so expect
+break-even at best. Rules stay frozen until 150 trades; Telegram shows the count and average R for v2.
+Pass: average R above zero with its 95% range clear of zero. Otherwise the auto-trader is retired.
+Old behaviour: `TRADE_MARKETS`, `TRADE_EXIT=split`, `TRADE_LEVEL=off`.
+
 Backtest: `fib_test.py` (Actions → Fib break test). See the honest caveat there: on M5 candles we can't
 see whether a spike jumped past the stop, so the backtest gives a best case and a worst case.
