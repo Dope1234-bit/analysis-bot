@@ -2,21 +2,7 @@
  "started": 1797479613,
  "last_card": 1797479613,
  "verdict_sent": false,
- "open": [
-  {
-   "id": "CRASH1000|CRT|SELL|1797652800",
-   "symbol": "CRASH1000",
-   "strategy": "CRT",
-   "tf": 14400,
-   "direction": "SELL",
-   "entry": 5593.362,
-   "sl": 5606.897671428571,
-   "tp": 5550.564,
-   "rr": 3.162,
-   "signal_epoch": 1797652800,
-   "logged": 1797667229
-  }
- ],
+ "open": [],
  "closed": [
   {
    "id": "CRASH1000|CRT|BUY|1797508800",
@@ -55,6 +41,25 @@
    "candles": 2,
    "exit_epoch": 1797595200,
    "closed": 1797609638
+  },
+  {
+   "id": "CRASH1000|CRT|SELL|1797652800",
+   "symbol": "CRASH1000",
+   "strategy": "CRT",
+   "tf": 14400,
+   "direction": "SELL",
+   "entry": 5593.362,
+   "sl": 5606.897671428571,
+   "tp": 5550.564,
+   "rr": 3.162,
+   "signal_epoch": 1797652800,
+   "logged": 1797667229,
+   "result": "stop",
+   "r": -1.0,
+   "r_net": -1.088,
+   "candles": 1,
+   "exit_epoch": 1797667200,
+   "closed": 1797681635
   }
  ]
 }
