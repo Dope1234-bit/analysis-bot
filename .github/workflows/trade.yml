@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main          # the latest trade log, not the commit from when this run was queued
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -49,4 +51,4 @@ jobs:
           git add $(ls trades.json 2>/dev/null)
           git diff --cached --quiet && exit 0
           git commit -m "update demo trades"
-          git pull --rebase -q && git push
+          git pull --rebase -X theirs -q && git push   # this run's log is the newest: keep it on a clash
