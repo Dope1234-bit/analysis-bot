@@ -43,7 +43,13 @@ K = float(os.getenv("TRADE_STRONG") or 2)               # strong candle = K x av
 STOP = os.getenv("TRADE_STOP") or "50"                  # "50" = 50% level, "0" = far end of strong candle
 MIN_RR1 = float(os.getenv("TRADE_MIN_RR1") or 1)        # book: TP1 must pay at least what we risk
 # Market:side pairs. Default = the side that made money in the backtest on every market.
-MARKETS = os.getenv("TRADE_MARKETS") or "BOOM1000:SELL,CRASH1000:BUY,BOOM500:SELL,CRASH500:BUY"
+MARKETS = os.getenv("TRADE_MARKETS") or "BOOM1000:SELL"
+# v2 (19 Dec 2026), frozen for 150 trades: Boom 1000 sells only, strong candle must touch the M5 21 MA,
+# whole position closes at TP1 (no runner). Chosen in improve_test.py; this demo run is its real test.
+EXIT = os.getenv("TRADE_EXIT") or "tp1"                 # "tp1" = one contract to TP1; "split" = 50/50 TP1 + TP2
+LEVEL = (os.getenv("TRADE_LEVEL") or "on") != "off"
+VERSION = os.getenv("TRADE_VERSION") or "v2 Boom1000 MA21 TP1-only"
+TARGET_TRADES = 150
 MAX_AGE = 12 * 3600
 _ids = itertools.count(1)
 
@@ -125,7 +131,7 @@ def draw(df, sig, symbol, path):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     d = df.tail(60)[["open", "high", "low", "close"]].rename(columns=str.capitalize)
     lv = [("0", sig["fib0"], "#888888"), ("50 (SL)" if STOP == "50" else "50", (sig["fib0"] + sig["fib100"]) / 2, "#d62728" if STOP == "50" else "#888888"),
-          ("100", sig["fib100"], "#888888"), ("161.8 (TP1)", sig["tp1"], "#2ca02c"), ("423.6 (TP2)", sig["tp2"], "#2ca02c"),
+          ("100", sig["fib100"], "#888888"), ("161.8 (TP1)", sig["tp1"], "#2ca02c"), ("423.6 (TP2)" if EXIT != "tp1" else "423.6", sig["tp2"], "#2ca02c" if EXIT != "tp1" else "#bbbbbb"),
           ("Entry", sig["entry"], "#1f77b4")]
     if STOP == "0":
         lv[0] = ("0 (SL)", sig["fib0"], "#d62728")
@@ -147,8 +153,8 @@ def draw(df, sig, symbol, path):
     return path
 
 
-def size(sig, mult_range, risk):
-    """Pick the multiplier and stake so that hitting the stop loses risk/2 per contract."""
+def size(sig, mult_range, risk, parts=2):
+    """Pick the multiplier and stake so that hitting the stop loses risk/parts per contract."""
     e, dist = sig["entry"], abs(sig["entry"] - sig["sl"])
     if dist <= 0:
         return None
@@ -156,11 +162,11 @@ def size(sig, mult_range, risk):
     if not ok:
         return None
     m = max(ok)
-    half = risk / 2
-    stake = round(half * e / (m * dist), 2)
+    half = risk / parts
+    stake = max(round(half * e / (m * dist), 2), 1.0)       # targets below are worked out from this stake
     tp1 = stake * m * abs(sig["tp1"] - e) / e
     tp2 = stake * m * abs(sig["tp2"] - e) / e
-    return {"multiplier": m, "stake": max(stake, 1.0), "sl": round(half, 2),
+    return {"multiplier": m, "stake": stake, "sl": round(half, 2),
             "tp1": round(tp1, 2), "tp2": round(tp2, 2)}
 
 
@@ -206,7 +212,8 @@ async def manage(d, st, dry):
 
 
 async def manage_one(d, st, t, now, dry):
-        c1, c2 = await poc(d, t["c1"]), await poc(d, t["c2"])
+        c1 = await poc(d, t["c1"])
+        c2 = await poc(d, t["c2"]) if t.get("c2") else {"is_sold": 1, "profit": 0}   # TP1-only: no runner
         sold1, sold2 = bool(c1.get("is_sold")), bool(c2.get("is_sold"))
         if sold1 and float(c1.get("profit", 0)) > 0 and not sold2 and not t.get("be_tried"):
             t["be_tried"] = True                         # one attempt and one message, not every 5 minutes
@@ -217,10 +224,11 @@ async def manage_one(d, st, t, now, dry):
                        else f"Couldn't move the runner's stop: {err}. It keeps its original stop."),
                     f"Demo TP1: {t['symbol']}", dry)
         if now - t["opened"] > MAX_AGE:
-            for cid, sold in ((t["c1"], sold1), (t["c2"], sold2)):
-                if not sold:
+            for cid, sold in ((t["c1"], sold1), (t.get("c2"), sold2)):
+                if cid and not sold:
                     await d.call({"sell": cid, "price": 0})
-            c1, c2 = await poc(d, t["c1"]), await poc(d, t["c2"])
+            c1 = await poc(d, t["c1"])
+            c2 = await poc(d, t["c2"]) if t.get("c2") else {"is_sold": 1, "profit": 0}
             sold1, sold2 = True, True
         if sold1 and sold2:
             p = float(c1.get("profit", 0)) + float(c2.get("profit", 0))
@@ -235,11 +243,15 @@ async def manage_one(d, st, t, now, dry):
             wins = sum(x["profit"] > 0 for x in st["closed"])
             today = [x for x in st["closed"] if day(x["closed"]) == day(now)]
             slip = slippage(t)
+            ver = [x for x in st["closed"] if x.get("version") == t.get("version")]
+            vr = [x.get("r", 0) for x in ver]
             bot.say(f"{'🟢' if p > 0 else '🔴'} Demo trade closed: {t['side']} {t['symbol']} {money(p)} ({p / risk:+.2f}R)\n"
-                    f"Half 1: {money(t['p1'])}, half 2: {money(t['p2'])}\n"
+                    + (f"Half 1: {money(t['p1'])}, half 2: {money(t['p2'])}\n" if t.get("c2") else "")
                     + (f"⚡ {slip}\n" if slip else "") +
                     f"\nToday: {len(today)} trades, {sum(x.get('r', 0) for x in today):+.2f}R\n"
-                    f"Demo so far: {n} trades, {wins} winners, {totr:+.2f}R ({money(tot)})",
+                    + (f"{t['version']}: {len(ver)}/{TARGET_TRADES} trades, {sum(r > 0 for r in vr)} winners, "
+                       f"{sum(vr):+.2f}R, avg {sum(vr) / len(vr):+.3f}R\n" if t.get("version") else "") +
+                    f"All demo trades: {n}, {totr:+.2f}R ({money(tot)})",
                     f"Demo closed: {t['symbol']} {money(p)}", dry)
 
 
@@ -250,9 +262,12 @@ def day(ts):
 
 def slippage(t):
     """Say so when a spike jumped a stop: the loss was bigger than the stop allowed."""
-    planned = t.get("risk", 10) / 2
+    planned = t.get("risk", 10) / (2 if t.get("c2") else 1)
     notes = []
-    for name, p, cap in (("half 1", t["p1"], planned), ("half 2", t["p2"], t["be"] if t.get("be") else planned)):
+    halves = [("half 1" if t.get("c2") else "the", t["p1"], planned)]
+    if t.get("c2"):
+        halves.append(("half 2", t["p2"], t["be"] if t.get("be") else planned))
+    for name, p, cap in halves:
         if p < 0 and -p > cap * 1.1:
             notes.append(f"{name} stop slipped: planned -${cap:.2f}, got {money(p)}")
     return "; ".join(notes)
@@ -293,7 +308,7 @@ async def scan(d, cur, st, dry, balance):
         if not symbol or symbol in busy:
             continue
         df = await asyncio.to_thread(get_candles, symbol, 300, 80)   # get_candles runs its own event loop
-        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1, LEVEL)
         if not sig or (allowed and sig["side"] != allowed.upper()):
             continue
         sid = f"{symbol}|{sig['signal_epoch']}"
@@ -304,14 +319,16 @@ async def scan(d, cur, st, dry, balance):
         cf = await d.call({"contracts_for": symbol})
         mults = sorted({m for c in cf.get("contracts_for", {}).get("available", [])
                         if c.get("contract_category") == "multiplier" for m in c.get("multiplier_range", [])})
-        sz = size(sig, mults, risk)
+        parts = 1 if EXIT == "tp1" else 2
+        sz = size(sig, mults, risk, parts)
         if not sz:
             print(f"{symbol}: setup skipped, stop too wide for any multiplier")
             continue
-        text = (f"🤖 DEMO {sig['side']} {symbol} (Fib break, M5)\n"
-                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f} (1:{sig['rr1']:.1f})  TP2 {sig['tp2']:.2f}\n"
+        text = (f"🤖 DEMO {sig['side']} {symbol} (Fib break, M5, {VERSION})\n"
+                f"Entry ~{sig['entry']:.2f}  SL {sig['sl']:.2f}\nTP1 {sig['tp1']:.2f} (1:{sig['rr1']:.1f})"
+                + (f"  TP2 {sig['tp2']:.2f}" if parts == 2 else "  (whole position)") + "\n"
                 f"Risk ${risk:.2f} ({risk / balance * 100:.1f}% of ${balance:,.0f}): "
-                f"2 x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
+                f"{parts} x ${sz['stake']:.2f} stake at x{sz['multiplier']}")
         if dry:
             print("DRY RUN, would open:\n" + text)
             print("chart:", draw(df, sig, symbol, f"charts/demo_{symbol}_{sig['signal_epoch']}.png"))
@@ -319,15 +336,16 @@ async def scan(d, cur, st, dry, balance):
         b1 = None
         try:
             b1 = await buy(d, cur, symbol, sig["side"], sz["stake"], sz["multiplier"], sz["sl"], sz["tp1"])
-            b2 = await buy(d, cur, symbol, sig["side"], sz["stake"], sz["multiplier"], sz["sl"], sz["tp2"])
+            b2 = (await buy(d, cur, symbol, sig["side"], sz["stake"], sz["multiplier"], sz["sl"], sz["tp2"])
+                  if parts == 2 else None)
         except Exception as e:
             if b1:                                       # never leave half a trade open
                 await d.call({"sell": b1["contract_id"], "price": 0})
             bot.say(f"⚠️ Demo trade on {symbol} failed: {e}", f"Demo trade failed: {symbol}", dry)
             continue
         st["open"].append({"id": sid, "symbol": symbol, "side": sig["side"], "opened": int(time.time()),
-                           "c1": b1["contract_id"], "c2": b2["contract_id"], "stake": sz["stake"],
-                           "multiplier": sz["multiplier"], "risk": risk,
+                           "c1": b1["contract_id"], "c2": b2["contract_id"] if b2 else None, "stake": sz["stake"],
+                           "multiplier": sz["multiplier"], "risk": risk, "version": VERSION, "exit": EXIT,
                            **{k: sig[k] for k in ("entry", "sl", "tp1", "tp2")}})
         busy.add(symbol)
         try:
@@ -365,7 +383,7 @@ def look_only():
     for pair in MARKETS.split(","):
         symbol, _, allowed = pair.strip().partition(":")
         df = get_candles(symbol, 300, 80)
-        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1)
+        sig = fibbreak.signal_on_last(df, K, STOP, MIN_RR1, LEVEL)
         when = df.index[-1].strftime("%H:%M UTC")
         if sig and (not allowed or sig["side"] == allowed.upper()):
             print(f"{symbol}: SETUP {sig['side']} on the {when} candle: entry {sig['entry']:.2f}, "
