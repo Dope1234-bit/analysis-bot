@@ -2,21 +2,7 @@
  "started": 1797479613,
  "last_card": 1797479613,
  "verdict_sent": false,
- "open": [
-  {
-   "id": "R_75|CRT|BUY|1797883200",
-   "symbol": "R_75",
-   "strategy": "CRT",
-   "tf": 14400,
-   "direction": "BUY",
-   "entry": 42756.0787,
-   "sl": 42243.02837,
-   "tp": 43976.1597,
-   "rr": 2.378,
-   "signal_epoch": 1797883200,
-   "logged": 1797897640
-  }
- ],
+ "open": [],
  "closed": [
   {
    "id": "CRASH1000|CRT|BUY|1797508800",
@@ -169,6 +155,25 @@
    "candles": 3,
    "exit_epoch": 1797883200,
    "closed": 1797897640
+  },
+  {
+   "id": "R_75|CRT|BUY|1797883200",
+   "symbol": "R_75",
+   "strategy": "CRT",
+   "tf": 14400,
+   "direction": "BUY",
+   "entry": 42756.0787,
+   "sl": 42243.02837,
+   "tp": 43976.1597,
+   "rr": 2.378,
+   "signal_epoch": 1797883200,
+   "logged": 1797897640,
+   "result": "stop",
+   "r": -1.0,
+   "r_net": -1.018,
+   "candles": 1,
+   "exit_epoch": 1797897600,
+   "closed": 1797912042
   }
  ]
 }
