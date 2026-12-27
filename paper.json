@@ -2,7 +2,21 @@
  "started": 1797479613,
  "last_card": 1798083927,
  "verdict_sent": false,
- "open": [],
+ "open": [
+  {
+   "id": "R_75|CRT|SELL|1798315200",
+   "symbol": "R_75",
+   "strategy": "CRT",
+   "tf": 14400,
+   "direction": "SELL",
+   "entry": 41027.4657,
+   "sl": 41361.32826071429,
+   "tp": 40317.381,
+   "rr": 2.127,
+   "signal_epoch": 1798315200,
+   "logged": 1798329639
+  }
+ ],
  "closed": [
   {
    "id": "CRASH1000|CRT|BUY|1797508800",
